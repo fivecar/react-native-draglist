@@ -483,7 +483,7 @@ describe("mid-drag data changes", () => {
 });
 
 describe("atomic transform resets (bug: drop flashes at old position)", () => {
-  function cellTransforms(harness: Harness): Array<{ [k: string]: any }> {
+  function cellTransforms(harness: Harness): Array<unknown> {
     const cells = harness.renderer.root.findAll(
       node =>
         typeof node.type === "function" &&
@@ -505,18 +505,22 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
         .flat(Infinity)
         .filter(Boolean)
         .reduce((acc: any, s: any) => ({ ...acc, ...s }), {});
-      return flat.transform?.[0] ?? {};
+      return flat.transform;
     });
   }
 
-  it("renders idle cells with a static zero transform (no Animated node)", () => {
+  // Idle cells render an empty transform rather than a zero translate: it's
+  // the identity too, but never equals a mid-drag transform, so React always
+  // sends it when a cell goes idle and overrides any offset Animated wrote
+  // with setNativeProps since the cell's last render.
+  it("renders idle cells with a static empty transform (no Animated node)", () => {
     const harness = renderDragList({});
     for (const transform of cellTransforms(harness)) {
-      expect(transform).toEqual({ translateY: 0 });
+      expect(transform).toEqual([]);
     }
   });
 
-  it("renders every cell with a static zero transform in the commit that applies reordered data", async () => {
+  it("renders every cell with a static empty transform in the commit that applies reordered data", async () => {
     const harness = renderDragList({ onReordered: () => {} });
     await startGrantedDrag(harness);
     await act(async () => {
@@ -534,7 +538,7 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
     harness.update(["beta", "alpha", "gamma"]);
 
     for (const transform of cellTransforms(harness)) {
-      expect(transform).toEqual({ translateY: 0 });
+      expect(transform).toEqual([]);
     }
   });
 

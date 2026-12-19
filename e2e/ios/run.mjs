@@ -10,11 +10,11 @@
 // Needs Xcode and xcodegen.
 
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {parseCommandLine, runAll, spec} from '../shared/harness.mjs';
+import {exitOf, parseCommandLine, runAll, spec} from '../shared/harness.mjs';
 
 const PLATFORM = 'ios';
 const DEFAULT_DEVICE = 'iPhone 16';
@@ -105,10 +105,14 @@ function startRecording(udid, file) {
     ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file],
     {stdio: ['ignore', 'ignore', 'pipe']},
   );
-  const exited = new Promise(resolve => child.on('exit', resolve));
+  const exited = exitOf(child);
   const started = new Promise((resolve, reject) => {
+    // Chunks can split a line, so match what has arrived so far.
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
     child.stderr.on('data', chunk => {
-      if (RECORDING_STARTED.test(chunk)) {
+      stderr += chunk;
+      if (RECORDING_STARTED.test(stderr)) {
         resolve();
       }
     });
@@ -172,22 +176,20 @@ if (build.status !== 0) {
   console.error(build.stdout, build.stderr);
   throw new Error('Building the XCUITest bundle failed');
 }
-mkdirSync(args.out, {recursive: true});
-if (args.arch) {
-  runTest(
-    udid,
-    ARCHITECTURE_TEST,
-    {E2E_ARCH: args.arch},
-    join(args.out, 'architecture.log'),
-  );
-}
-
 await runAll({
   platform: PLATFORM,
   title: 'iOS e2e',
   out: args.out,
   only: args.only,
+  arch: args.arch,
   driver: {
+    checkArchitecture: arch =>
+      runTest(
+        udid,
+        ARCHITECTURE_TEST,
+        {E2E_ARCH: arch},
+        join(args.out, 'architecture.log'),
+      ),
     // Each scenario starts from a fresh launch, and the test relaunches the
     // app itself; terminating first just keeps the video's start clean.
     prepare() {

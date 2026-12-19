@@ -5,7 +5,8 @@ import XCTest
 // the installed example app. e2e/ios/run.mjs runs every scenario this way, so
 // each gets its own launch and screen recording.
 final class ScenarioTests: XCTestCase {
-  override func setUp() {
+  override func setUpWithError() throws {
+    try super.setUpWithError()
     continueAfterFailure = false
   }
 
@@ -147,7 +148,7 @@ private final class Driver {
   }
 
   private func visibleItems(_ name: String) throws -> [String] {
-    try visibleRows(name).map(\.label)
+    try visibleRows(name).map { $0.label }
   }
 
   // Every list's visible rows and their frames, or "absent" for a list that

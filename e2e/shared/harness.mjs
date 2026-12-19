@@ -104,6 +104,15 @@ async function bestEffort(what, fn) {
   }
 }
 
+// Resolves when the child process exits, or fails to start, with its exit
+// code (null if a signal ended it) or the spawn error.
+export function exitOf(child) {
+  return new Promise(resolve => {
+    child.on('exit', resolve);
+    child.on('error', resolve);
+  });
+}
+
 // One scenario, recorded. The driver provides:
 // - prepare(scenario): readies the app;
 // - startRecording(name): {started, stop}, where started resolves once frames
@@ -111,9 +120,10 @@ async function bestEffort(what, fn) {
 // - run(scenario): runs it, throwing on failure;
 // - saveFinalScreen(name): keeps what the screen ended on.
 async function runRecorded(scenario, driver) {
-  await driver.prepare(scenario);
-  const recording = driver.startRecording(scenario.name);
+  let recording = null;
   try {
+    await driver.prepare(scenario);
+    recording = driver.startRecording(scenario.name);
     await withTimeout(
       recording.started,
       RECORDING_START_TIMEOUT_MS,
@@ -124,42 +134,67 @@ async function runRecorded(scenario, driver) {
     await bestEffort('save the final screen', () =>
       driver.saveFinalScreen(scenario.name),
     );
-    await bestEffort('finish the recording', recording.stop);
+    if (recording) {
+      await bestEffort('finish the recording', recording.stop);
+    }
   }
 }
 
-// Runs each scenario with the driver (see runRecorded), then
-// writes report.md (and the GitHub step summary) and sets the exit code.
-export async function runAll({platform, title, out, only, driver}) {
+// Runs one check of the report, logging how it went, as {check, error}.
+async function runCheck(check, fn) {
+  const started = Date.now();
+  console.log(`----  ${check.name}`);
+  let error = null;
+  try {
+    await fn();
+  } catch (e) {
+    error = e;
+  }
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(
+    `${error ? 'FAIL' : 'pass'}  ${check.name} (${seconds}s)` +
+      (error ? `\n      ${error.message}` : ''),
+  );
+  return {check, error};
+}
+
+// With arch, first has the driver's checkArchitecture(arch) confirm that the
+// app runs on that architecture, and runs no scenarios if it doesn't. Then
+// runs each scenario with the driver (see runRecorded), writes report.md (and
+// the GitHub step summary) and sets the exit code.
+export async function runAll({platform, title, out, only, arch, driver}) {
   mkdirSync(out, {recursive: true});
+  const scenarios = scenariosFor(platform, only);
   const results = [];
 
-  for (const scenario of scenariosFor(platform, only)) {
-    const started = Date.now();
-    console.log(`----  ${scenario.name}`);
-    let error = null;
-    try {
-      await runRecorded(scenario, driver);
-    } catch (e) {
-      error = e;
-    }
-    const seconds = ((Date.now() - started) / 1000).toFixed(1);
-    results.push({scenario, error});
-    console.log(
-      `${error ? 'FAIL' : 'pass'}  ${scenario.name} (${seconds}s)` +
-        (error ? `\n      ${error.message}` : ''),
+  if (arch) {
+    results.push(
+      await runCheck(
+        {
+          name: 'architecture',
+          case: `The app runs on React Native's ${arch} architecture`,
+        },
+        () => driver.checkArchitecture(arch),
+      ),
     );
+  }
+  if (!results.some(r => r.error)) {
+    for (const scenario of scenarios) {
+      results.push(
+        await runCheck(scenario, () => runRecorded(scenario, driver)),
+      );
+    }
   }
 
   const failed = results.filter(r => r.error).length;
   const report = [
     `### ${title}: ${results.length - failed}/${results.length} passed`,
     '',
-    '| Scenario | Case | Result |',
+    '| Check | Case | Result |',
     '| --- | --- | --- |',
     ...results.map(
-      ({scenario, error}) =>
-        `| ${scenario.name} | ${scenario.case} | ` +
+      ({check, error}) =>
+        `| ${check.name} | ${check.case} | ` +
         `${error ? `❌ ${oneLine(error.message)}` : '✅'} |`,
     ),
     '',

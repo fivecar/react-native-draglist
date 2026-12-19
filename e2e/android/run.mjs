@@ -14,6 +14,7 @@ import {join} from 'node:path';
 
 import {
   architectureText,
+  exitOf,
   parseCommandLine,
   runAll,
   sleep,
@@ -42,6 +43,9 @@ const STEADY_TOLERANCE_PX = 2;
 // each way, where iOS reports frames in points (see ScenarioTests.swift).
 const TILE_TOLERANCE_PX = 2;
 const RECORD_BIT_RATE = '4000000';
+// screenrecord's own maximum, and its default; a scenario that outlasts it
+// loses the rest of its video.
+const RECORD_TIME_LIMIT_S = 180;
 // No adb call should take this long; one that does has hung (e.g. uiautomator
 // waiting forever for the app to go idle), so fail the scenario instead.
 const ADB_TIMEOUT_MS = 60_000;
@@ -470,9 +474,8 @@ async function freshLaunch({rtl}) {
   }
 }
 
-// Fails unless the app runs on the architecture that --arch names, so a build
-// misconfiguration can't pass as the other architecture's results.
-async function expectArchitecture(arch) {
+// Fails unless the app runs on that architecture.
+async function checkArchitecture(arch) {
   await freshLaunch({rtl: false});
   const expected = architectureText(arch);
   const shown = (await Screen.read()).find(node =>
@@ -490,16 +493,25 @@ function startRecording(name) {
   shell(`rm -f ${remote}`);
   const child = spawn(
     'adb',
-    ['shell', 'screenrecord', '--bit-rate', RECORD_BIT_RATE, remote],
+    [
+      'shell',
+      'screenrecord',
+      '--bit-rate',
+      RECORD_BIT_RATE,
+      '--time-limit',
+      String(RECORD_TIME_LIMIT_S),
+      remote,
+    ],
     {stdio: 'ignore'},
   );
-  const exited = new Promise(resolve => child.on('exit', resolve));
+  const exited = exitOf(child);
   return {
     started: recordingStarted(remote, exited),
     async stop() {
       // SIGINT makes screenrecord finish the file; killing adb would truncate
       // it.
-      shell('pkill -INT screenrecord');
+      // It may have exited already (time limit, crash); keep what it wrote.
+      shell('pkill -INT screenrecord || true');
       await exited;
       adb('pull', remote, join(args.out, `${name}.mp4`));
       shell(`rm ${remote}`);
@@ -543,13 +555,17 @@ async function run(scenario) {
   }
 }
 
-if (args.arch) {
-  await expectArchitecture(args.arch);
-}
 await runAll({
   platform: PLATFORM,
   title: 'Android e2e',
   out: args.out,
   only: args.only,
-  driver: {prepare: freshLaunch, startRecording, run, saveFinalScreen},
+  arch: args.arch,
+  driver: {
+    checkArchitecture,
+    prepare: freshLaunch,
+    startRecording,
+    run,
+    saveFinalScreen,
+  },
 });

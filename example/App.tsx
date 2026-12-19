@@ -122,14 +122,14 @@ export default function DraggableLyrics() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
         <View style={styles.dirRow}>
-          <Text style={styles.dirLabel}>
+          <Text style={styles.infoLabel}>
             Direction: {I18nManager.isRTL ? 'RTL' : 'LTR'}
           </Text>
           <Button
             onPress={toggleRTL}
             title={`Switch to ${I18nManager.isRTL ? 'LTR' : 'RTL'}`}
           />
-          <Text style={styles.dirLabel}>Arch: {ARCHITECTURE}</Text>
+          <Text style={styles.infoLabel}>Arch: {ARCHITECTURE}</Text>
         </View>
         <Text style={styles.header}>Basic List</Text>
         <DragList
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  dirLabel: {
+  infoLabel: {
     fontSize: 16,
     fontWeight: 'bold',
   },

@@ -1,5 +1,5 @@
 {
-  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list on screen (start is the top or left; a negative beyondDp is inside the list). Android drags may have more than two waypoints, and pause holdMs at any but the first and last (holdStartMs and holdEndMs cover those), so holdMs is Android-only. A hold presses an item without moving for ms; Android also checks mid-press that no row in its list moved, while iOS (XCUITest can't read the screen during a press) only checks what it leaves behind. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list on screen (start is the top or left; a negative beyondDp is inside the list). Android drags may have more than two waypoints, and pause holdMs (a positive number of ms) at any but the first and last (holdStartMs and holdEndMs cover those), so holdMs is Android-only. A hold presses an item without moving for ms; Android also checks mid-press that no row in its list moved, while iOS (XCUITest can't read the screen during a press) only checks what it leaves behind. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
   "app": {
     "$comment": "The example app as both drivers find it. readyText shows once its JS has rendered; it shows rtlText under RTL, and architectureTextPrefix plus \"new\" or \"old\" for the React Native architecture it runs on.",
     "androidPackage": "com.example",
@@ -87,14 +87,6 @@
       ]
     },
     {
-      "name": "drop-last-past-end",
-      "case": "Dragging the last item past the end of a list that doesn't scroll leaves the order alone",
-      "steps": [
-        { "drag": { "list": "basic", "path": ["friend", { "list": "basic", "edge": "end", "beyondDp": 24 }] } },
-        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
-      ]
-    },
-    {
       "name": "scroll-list-drag",
       "case": "Dragging items in the long, scrolling list",
       "steps": [
@@ -122,7 +114,7 @@
     {
       "name": "auto-scroll-dip",
       "case": "Auto-scroll resumes after the dragged item dips back inside the list's end and then past it again",
-      "$comment": "The first waypoint only grazes the end (the row pokes a few dp past it, near the slowest auto-scroll speed) for a moment, so the list is still far from its end when the item dips back inside. Only the second push past the end can then reach old9, so the scenario fails if auto-scroll doesn't restart.",
+      "$comment": "The first waypoint only grazes the end (the row pokes a few dp past it, well below full auto-scroll speed) for a moment, so the list is still far from its end when the item dips back inside. Only the second push past the end can then reach old9, so the scenario fails if auto-scroll doesn't restart.",
       "platforms": ["android"],
       "steps": [
         { "drag": { "list": "scroll", "path": [

@@ -28,8 +28,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          # semantic-release 25 needs Node ^22.14 or >=24.10, and npm's
-          # Trusted Publishing needs npm >= 11.5.1, which Node 24 ships.
+          # semantic-release 25 needs Node ^22.14 or >=24.10. Trusted
+          # Publishing needs npm >= 11.5.1, which @semantic-release/npm bundles.
           node-version: 24
       - name: Install dependencies
         run: npm ci

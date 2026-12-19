@@ -1,5 +1,7 @@
 # Runs e2e/scenarios.json (CONTRIBUTING.md's manual test cases) against the
-# example app's release build on an Android emulator and an iOS simulator.
+# example app's release build on an Android emulator and an iOS simulator,
+# each on React Native's new and old architectures, which the library supports
+# and where JS-driven Animated syncs with React differently (#129).
 # Each scenario's screen recording and final screenshot are uploaded as
 # artifacts.
 name: E2E
@@ -27,7 +29,11 @@ env:
 
 jobs:
   android:
-    name: Android emulator
+    name: Android emulator (${{ matrix.arch }} arch)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [new, old]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -54,7 +60,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.ANDROID_APK }}
-          key: android-apk-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/android/**') }}
+          key: android-apk-${{ matrix.arch }}-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/android/**') }}
 
       - name: Install dependencies
         if: steps.apk.outputs.cache-hit != 'true'
@@ -76,7 +82,7 @@ jobs:
       - name: Build example APK
         if: steps.apk.outputs.cache-hit != 'true'
         working-directory: example/android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 -PnewArchEnabled=${{ matrix.arch == 'new' }}
 
       - name: Enable KVM
         run: |
@@ -101,12 +107,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-android
+          name: e2e-android-${{ matrix.arch }}
           path: e2e/artifacts/android
           if-no-files-found: ignore
 
   ios:
-    name: iOS simulator
+    name: iOS simulator (${{ matrix.arch }} arch)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [new, old]
     runs-on: macos-15
     timeout-minutes: 90
     env:
@@ -135,7 +145,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.IOS_APP }}
-          key: ios-app-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**') }}
+          key: ios-app-${{ matrix.arch }}-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**') }}
 
       - name: Install dependencies
         if: steps.app.outputs.cache-hit != 'true'
@@ -154,7 +164,7 @@ jobs:
       - name: Install pods
         if: steps.app.outputs.cache-hit != 'true'
         working-directory: example/ios
-        run: bundle exec pod install
+        run: RCT_NEW_ARCH_ENABLED=${{ matrix.arch == 'new' && '1' || '0' }} bundle exec pod install
 
       - name: Build example app
         if: steps.app.outputs.cache-hit != 'true'
@@ -183,6 +193,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-ios
+          name: e2e-ios-${{ matrix.arch }}
           path: e2e/artifacts/ios
           if-no-files-found: ignore

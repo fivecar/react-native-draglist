@@ -40,5 +40,10 @@ When testing in the example app, please consider at least the following:
 - Tapping "Scroll to Top" to make sure forwardRefs aren't broken.
 - Dragging in the horizontal list.
 
+## Releases
+Merging to `main` releases automatically, with notes built from the squashed commit message. So PR titles
+follow [Conventional Commits](https://www.conventionalcommits.org/): `fix: ...` ships a patch and
+`feat: ...` a minor version.
+
 ## Thank You!
 I will try to be active on PRs and issues to help contributors as much as possible. Thanks!

@@ -42,6 +42,9 @@ final class ScenarioTests: XCTestCase {
     for step in scenario.steps {
       try driver.run(step)
     }
+    for list in spec.lists.keys.sorted() {
+      try driver.expectTiled(list)
+    }
   }
 }
 
@@ -55,10 +58,14 @@ private final class Driver {
   // After the last move, before lifting.
   private static let defaultHoldEnd: TimeInterval = 0.3
   private static let dragVelocity: XCUIGestureVelocity = 400
+  // A flick, about a quick scroll's speed.
+  private static let swipeVelocity: XCUIGestureVelocity = .fast
+  // Neighboring rows' edges may be this far apart or overlap this much (row
+  // borders round to whole points) and still count as tiled.
+  private static let tileTolerance: CGFloat = 1
   // Lets the drop settle (reorder, grace timer, re-render) before reading.
   private static let settle: TimeInterval = 1
   private static let elementTimeout: TimeInterval = 5
-  private static let maxScrollSwipes = 12
 
   private let app: XCUIApplication
   private let spec: Spec
@@ -72,7 +79,7 @@ private final class Driver {
     switch step {
     case .drag(let drag): try self.drag(drag)
     case .hold(let hold): try self.hold(hold)
-    case .scrollToEnd(let target): try scrollToEnd(target.list)
+    case .swipe(let swipe): try self.swipe(swipe)
     case .tap(let label): try tap(label)
     case .expectOrder(let expected): try expectOrder(expected)
     case .expectText(let text): try expectText(text)
@@ -97,31 +104,39 @@ private final class Driver {
     return list
   }
 
+  // The row whose testID names the item (see rowTestIDPrefix).
   private func item(_ list: String, _ name: String) throws -> XCUIElement {
-    let element = try self.list(list).descendants(matching: .any)
-      .matching(NSPredicate(format: "label == %@", name)).firstMatch
+    let element = try self.list(list).descendants(matching: .any)[spec.rowTestIDPrefix + name]
+      .firstMatch
     guard element.waitForExistence(timeout: Self.elementTimeout) else {
       throw E2EFailure(description: "Item \(name) is not on screen in list \(list)")
     }
     return element
   }
 
-  // Labels of the elements whose centers lie inside the list's frame, in
-  // screen order along the list's axis.
-  private func visibleItems(_ name: String) throws -> [String] {
+  // The rows (see rowTestIDPrefix) whose centers lie inside the list's
+  // frame, as their items and frames, in screen order along the list's axis.
+  private func visibleRows(_ name: String) throws -> [(label: String, frame: CGRect)] {
     let horizontal = try listSpec(name).horizontal
     let snapshot = try list(name).snapshot()
-    var rows: [String: CGFloat] = [:]
+    let prefix = spec.rowTestIDPrefix
+    var rows: [(label: String, frame: CGRect)] = []
 
     func collect(_ node: XCUIElementSnapshot) {
       let center = CGPoint(x: node.frame.midX, y: node.frame.midY)
-      if !node.label.isEmpty, snapshot.frame.contains(center), rows[node.label] == nil {
-        rows[node.label] = horizontal ? center.x : center.y
+      if node.identifier.hasPrefix(prefix), snapshot.frame.contains(center) {
+        rows.append((label: String(node.identifier.dropFirst(prefix.count)), frame: node.frame))
       }
       node.children.forEach(collect)
     }
     snapshot.children.forEach(collect)
-    return rows.sorted { $0.value < $1.value }.map(\.key)
+    return rows.sorted {
+      horizontal ? $0.frame.midX < $1.frame.midX : $0.frame.midY < $1.frame.midY
+    }
+  }
+
+  private func visibleItems(_ name: String) throws -> [String] {
+    try visibleRows(name).map(\.label)
   }
 
   // MARK: Gestures
@@ -177,24 +192,18 @@ private final class Driver {
     Thread.sleep(forTimeInterval: Self.settle)
   }
 
-  private func scrollToEnd(_ name: String) throws {
-    let horizontal = try listSpec(name).horizontal
-    var last: [String] = []
-    for _ in 0..<Self.maxScrollSwipes {
-      let visible = try visibleItems(name)
-      if visible == last {
-        return
-      }
-      last = visible
-      let element = try list(name)
-      if horizontal {
-        element.swipeLeft()
-      } else {
-        element.swipeUp()
-      }
-      Thread.sleep(forTimeInterval: Self.settle)
+  private func swipe(_ swipe: Swipe) throws {
+    guard swipe.path.count == 2 else {
+      throw E2EFailure(description: "A swipe takes exactly two waypoints")
     }
-    throw E2EFailure(description: "List \(name) kept scrolling after \(Self.maxScrollSwipes) swipes")
+    let from = try point(swipe.path[0], in: swipe.list, origin: nil)
+    let to = try point(swipe.path[1], in: swipe.list, origin: from)
+    coordinate(from).press(
+      forDuration: 0,
+      thenDragTo: coordinate(to),
+      withVelocity: Self.swipeVelocity,
+      thenHoldForDuration: 0)
+    Thread.sleep(forTimeInterval: Self.settle)
   }
 
   // Matches labels regardless of case, like the Android driver.
@@ -220,6 +229,23 @@ private final class Driver {
       throw E2EFailure(
         description: "List \(expected.list) shows [\(visible.joined(separator: ", "))], "
           + "expected the run [\(run.joined(separator: ", "))]")
+    }
+  }
+
+  // Each visible row must start where the one before it ends, in screen
+  // order (mirrored lists included, since frames are in screen coordinates).
+  func expectTiled(_ name: String) throws {
+    let horizontal = try listSpec(name).horizontal
+    let rows = try visibleRows(name)
+    for (previous, row) in zip(rows, rows.dropFirst()) {
+      let gap = horizontal
+        ? row.frame.minX - previous.frame.maxX
+        : row.frame.minY - previous.frame.maxY
+      if abs(gap) > Self.tileTolerance {
+        throw E2EFailure(
+          description: "List \(name) isn't tiled: \(row.label) starts \(gap)pt "
+            + "\(gap > 0 ? "after" : "into") \(previous.label)")
+      }
     }
   }
 

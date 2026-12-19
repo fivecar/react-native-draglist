@@ -16,6 +16,8 @@ import DragList, {DragListRenderItemInfo} from 'react-native-draglist';
 const SOUND_OF_SILENCE = ['hello', 'darkness', 'my', 'old', 'friend'];
 // Long enough to overflow the screen, so horizontal auto-scroll is exercised.
 const HORZ_ITEMS = Array.from({length: 20}, (_, i) => `h${i}`);
+// Each row's testID is this plus its item, so UI tests (e2e/) can find rows.
+const ROW_TEST_ID_PREFIX = 'row-';
 
 function toggleRTL() {
   const next = !I18nManager.isRTL;
@@ -63,6 +65,7 @@ export default function DraggableLyrics() {
     return (
       <TouchableOpacity
         key={item}
+        testID={ROW_TEST_ID_PREFIX + item}
         style={[styles.item, isActive && styles.active]}
         onPressIn={onDragStart}
         onPressOut={onDragEnd}>
@@ -77,6 +80,7 @@ export default function DraggableLyrics() {
     return (
       <TouchableOpacity
         key={item}
+        testID={ROW_TEST_ID_PREFIX + item}
         style={[styles.item, styles.horzItem, isActive && styles.active]}
         onPressIn={onDragStart}
         onPressOut={onDragEnd}>
@@ -143,19 +147,28 @@ export default function DraggableLyrics() {
           ListFooterComponent={footer}
           renderItem={renderItem}
         />
-        <Button
-          onPress={() => listRef.current?.scrollToIndex({index: 0})}
-          title="Scroll to Top"
-        />
+        <View style={styles.buttonRow}>
+          <Button
+            onPress={() => listRef.current?.scrollToIndex({index: 0})}
+            title="Scroll to Top"
+          />
+          <Button
+            onPress={() => listRef.current?.scrollToEnd()}
+            title="Scroll to End"
+          />
+        </View>
         <Text style={styles.header}>Horizontal List</Text>
-        <DragList
-          testID="horizontal-list"
-          data={horzData}
-          horizontal
-          keyExtractor={keyExtractor}
-          onReordered={onReorderedHorz}
-          renderItem={renderHorzItem}
-        />
+        {/* The testID lives on a wrapper because React Native's Android
+            horizontal ScrollView doesn't expose its own testID to UI tests. */}
+        <View testID="horizontal-list" collapsable={false}>
+          <DragList
+            data={horzData}
+            horizontal
+            keyExtractor={keyExtractor}
+            onReordered={onReorderedHorz}
+            renderItem={renderHorzItem}
+          />
+        </View>
         {/* The visual order mirrors under RTL, so print the logical order to
             tell a correct drop apart from one that landed at the wrong index. */}
         <Text style={styles.order}>{horzData.join(' ')}</Text>
@@ -202,6 +215,10 @@ const styles = StyleSheet.create({
   dirLabel: {
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
   },
   horzItem: {
     paddingHorizontal: 12,

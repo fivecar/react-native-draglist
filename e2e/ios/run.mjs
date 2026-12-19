@@ -117,12 +117,16 @@ async function startRecording(udid, file) {
   };
 }
 
-// The XCTest failure lines from an xcodebuild log, for the report.
+// XCTest reports a failure as "FILE:LINE: error: -[Class test] : failed: ...".
+const XCTEST_FAILURE = /: error: -\[[^\]]+\] : (?:failed: (?:caught error: )?)?/;
+
+// The XCTest failure lines from an xcodebuild log, for the report. Other
+// "error:" lines (e.g. about saving the result bundle) aren't the test's.
 function failureSummary(log) {
   const lines = log
     .split('\n')
-    .filter(line => /error: |failed: caught error/.test(line))
-    .map(line => line.replace(/^.*?(error: |failed: caught error: )/, ''));
+    .filter(line => XCTEST_FAILURE.test(line))
+    .map(line => line.split(XCTEST_FAILURE)[1]);
   return [...new Set(lines)].slice(0, MAX_FAILURE_LINES).join('; ') ||
     'xcodebuild failed; see the log';
 }

@@ -39,8 +39,11 @@ const MAX_MOVES_PER_SEGMENT = 16;
 const SETTLE_MS = 1_000;
 // A row that moved by more than this during a press counts as a jump.
 const STEADY_TOLERANCE_PX = 2;
-const SWIPE_MS = 250;
-const MAX_SCROLL_SWIPES = 12;
+// Neighboring rows' edges may be this far apart or overlap this much (row
+// borders round to whole pixels) and still count as tiled.
+const TILE_TOLERANCE_PX = 2;
+// A flick's duration from touch down to lift, about a quick scroll's.
+const SWIPE_MS = 150;
 const RECORD_BIT_RATE = '4000000';
 // No adb call should take this long; one that does has hung (e.g. uiautomator
 // waiting forever for the app to go idle), so fail the scenario instead.
@@ -48,12 +51,20 @@ const ADB_TIMEOUT_MS = 60_000;
 
 const args = parseCommandLine(PLATFORM);
 
+// How much of a failed adb command to quote; gestures run long ones.
+const MAX_QUOTED_COMMAND = 120;
+
 function adb(...argv) {
-  return execFileSync('adb', argv, {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: ADB_TIMEOUT_MS,
-  });
+  try {
+    return execFileSync('adb', argv, {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: ADB_TIMEOUT_MS,
+    });
+  } catch (e) {
+    const command = argv.join(' ').slice(0, MAX_QUOTED_COMMAND);
+    throw new Error(`adb ${command}: ${e.message}`);
+  }
 }
 
 function shell(command) {
@@ -159,60 +170,52 @@ class Screen {
     return node;
   }
 
-  // An item is the row holding a Text with its name: the outermost view
-  // inside the list that holds no other text. (Rows that only handle
-  // onPressIn aren't marked clickable, so that can't identify them.)
+  // The row whose testID names the item (see rowTestIDPrefix).
   item(listName, name) {
-    const list = this.list(listName);
-    const label = this.find(node => node.attrs.text === name, list);
-    if (!label) {
+    const id = spec.rowTestIDPrefix + name;
+    const row = this.find(
+      node => node.attrs['resource-id'] === id,
+      this.list(listName),
+    );
+    if (!row) {
       throw new Error(`Item ${name} is not on screen in list ${listName}`);
     }
-    return rowOf(list, label);
+    return row;
   }
 
-  // Names of the rows whose centers lie inside the list's frame, in screen
-  // order along the list's axis.
-  visibleItems(listName) {
+  // The rows whose centers lie inside the list's frame, as {name, bounds}, in
+  // screen order along the list's axis.
+  visibleRows(listName) {
     const list = this.list(listName);
     const axis = axisOf(listName);
     const frame = list.bounds;
     const rows = [];
 
-    for (const label of walk(list)) {
-      if (label === list || !label.attrs.text) {
+    for (const node of walk(list)) {
+      const id = node.attrs['resource-id'] ?? '';
+      if (!id.startsWith(spec.rowTestIDPrefix)) {
         continue;
       }
-      const c = center(rowOf(list, label).bounds);
+      const c = center(node.bounds);
       if (
         c.x >= frame.x1 &&
         c.x <= frame.x2 &&
         c.y >= frame.y1 &&
         c.y <= frame.y2
       ) {
-        rows.push({name: label.attrs.text, pos: c[axis]});
+        rows.push({
+          name: id.slice(spec.rowTestIDPrefix.length),
+          bounds: node.bounds,
+          pos: c[axis],
+        });
       }
     }
-    return rows.sort((a, b) => a.pos - b.pos).map(row => row.name);
+    return rows.sort((a, b) => a.pos - b.pos);
   }
-}
 
-function textsIn(node) {
-  let count = 0;
-  for (const n of walk(node)) {
-    if (n.attrs.text) {
-      count++;
-    }
+  visibleItems(listName) {
+    return this.visibleRows(listName).map(row => row.name);
   }
-  return count;
-}
-
-function rowOf(list, label) {
-  let row = label;
-  while (row.parent && row.parent !== list && textsIn(row.parent) === 1) {
-    row = row.parent;
-  }
-  return row;
 }
 
 function center({x1, y1, x2, y2}) {
@@ -339,27 +342,12 @@ async function hold({list, item, ms}) {
   await sleep(SETTLE_MS);
 }
 
-async function scrollToEnd({list}) {
-  let last = '';
-  for (let i = 0; i < MAX_SCROLL_SWIPES; i++) {
-    const screen = await Screen.read();
-    const visible = screen.visibleItems(list).join(' ');
-    if (visible === last) {
-      return;
-    }
-    last = visible;
-    const frame = screen.list(list).bounds;
-    const from = center(frame);
-    const to = {...from};
-    const axis = axisOf(list);
-    const quarter =
-      axis === 'x' ? (frame.x2 - frame.x1) / 4 : (frame.y2 - frame.y1) / 4;
-    from[axis] += Math.round(quarter);
-    to[axis] -= Math.round(quarter);
-    shell(`input swipe ${from.x} ${from.y} ${to.x} ${to.y} ${SWIPE_MS}`);
-    await sleep(SETTLE_MS);
-  }
-  throw new Error(`List ${list} kept scrolling after ${MAX_SCROLL_SWIPES} swipes`);
+async function swipe({list, path}) {
+  const screen = await Screen.read();
+  const from = resolvePoint(screen, list, path[0]);
+  const to = resolvePoint(screen, list, path[1], from);
+  shell(`input swipe ${from.x} ${from.y} ${to.x} ${to.y} ${SWIPE_MS}`);
+  await sleep(SETTLE_MS);
 }
 
 // Android Buttons render their titles in caps, so labels match regardless of
@@ -394,6 +382,22 @@ async function expectOrder({list, run}) {
   }
 }
 
+// Each visible row must start where the one before it ends, in screen order
+// (mirrored lists included, since bounds are in screen coordinates).
+function expectTiled(screen, list) {
+  const [start, end] = axisOf(list) === 'x' ? ['x1', 'x2'] : ['y1', 'y2'];
+  const rows = screen.visibleRows(list);
+  for (let i = 1; i < rows.length; i++) {
+    const gap = rows[i].bounds[start] - rows[i - 1].bounds[end];
+    if (Math.abs(gap) > TILE_TOLERANCE_PX) {
+      throw new Error(
+        `List ${list} isn't tiled: ${rows[i].name} starts ${gap}px ` +
+          `${gap > 0 ? 'after' : 'into'} ${rows[i - 1].name}`,
+      );
+    }
+  }
+}
+
 async function expectText(text) {
   if (!(await Screen.read()).hasText(text)) {
     throw new Error(`No text "${text}" on screen`);
@@ -403,7 +407,7 @@ async function expectText(text) {
 const STEPS = {
   drag,
   hold,
-  scrollToEnd,
+  swipe,
   tap,
   expectOrder,
   expectText,
@@ -465,6 +469,10 @@ async function runScenario(scenario) {
       const [kind, params] = Object.entries(step)[0];
       console.log(`      ${kind} ${JSON.stringify(params)}`);
       await STEPS[kind](params);
+    }
+    const screen = await Screen.read();
+    for (const list of Object.keys(spec.lists)) {
+      expectTiled(screen, list);
     }
   } finally {
     // Best effort: a failure here mustn't hide the scenario's own error.

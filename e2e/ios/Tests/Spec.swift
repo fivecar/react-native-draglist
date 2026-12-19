@@ -3,6 +3,7 @@ import Foundation
 // e2e/scenarios.json, which the test bundle carries as a resource. See its
 // $comment for what each step means.
 struct Spec: Decodable {
+  let rowTestIDPrefix: String
   let lists: [String: ListSpec]
   let scenarios: [Scenario]
 
@@ -29,13 +30,13 @@ struct Scenario: Decodable {
 enum Step: Decodable {
   case drag(Drag)
   case hold(Hold)
-  case scrollToEnd(ListTarget)
+  case swipe(Swipe)
   case tap(String)
   case expectOrder(ExpectOrder)
   case expectText(String)
 
   private enum Kind: String, CodingKey, CaseIterable {
-    case drag, hold, scrollToEnd, tap, expectOrder, expectText
+    case drag, hold, swipe, tap, expectOrder, expectText
   }
 
   init(from decoder: Decoder) throws {
@@ -48,7 +49,7 @@ enum Step: Decodable {
     switch kind {
     case .drag: self = .drag(try container.decode(Drag.self, forKey: kind))
     case .hold: self = .hold(try container.decode(Hold.self, forKey: kind))
-    case .scrollToEnd: self = .scrollToEnd(try container.decode(ListTarget.self, forKey: kind))
+    case .swipe: self = .swipe(try container.decode(Swipe.self, forKey: kind))
     case .tap: self = .tap(try container.decode(String.self, forKey: kind))
     case .expectOrder: self = .expectOrder(try container.decode(ExpectOrder.self, forKey: kind))
     case .expectText: self = .expectText(try container.decode(String.self, forKey: kind))
@@ -69,8 +70,9 @@ struct Hold: Decodable {
   let ms: Double
 }
 
-struct ListTarget: Decodable {
+struct Swipe: Decodable {
   let list: String
+  let path: [Waypoint]
 }
 
 struct ExpectOrder: Decodable {

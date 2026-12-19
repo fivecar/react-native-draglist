@@ -1,0 +1,43 @@
+# XcodeGen spec for the iOS e2e runner: `xcodegen generate` writes E2E.xcodeproj.
+# XCUITest needs a host app of its own, but the tests drive the example app by
+# bundle id, so Host is an empty placeholder.
+name: E2E
+options:
+  bundleIdPrefix: com.github.fivecar.draglist.e2e
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    SWIFT_VERSION: "5.0"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    info:
+      path: Host/Info.plist
+      properties:
+        UILaunchScreen: {}
+  Tests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Tests
+      - path: ../scenarios.json
+        buildPhase: resources
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        TEST_TARGET_NAME: Host
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Tests:
+    build:
+      targets:
+        Tests: [test]
+    test:
+      targets: [Tests]

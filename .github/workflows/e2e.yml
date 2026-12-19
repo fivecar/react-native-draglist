@@ -1,6 +1,7 @@
 # Runs e2e/scenarios.json (CONTRIBUTING.md's manual test cases) against the
-# example app's release build on an Android emulator. Each scenario's screen
-# recording and final screenshot are uploaded as artifacts.
+# example app's release build on an Android emulator and an iOS simulator.
+# Each scenario's screen recording and final screenshot are uploaded as
+# artifacts.
 name: E2E
 
 on:
@@ -23,15 +24,16 @@ concurrency:
 
 env:
   NODE_VERSION: 22
-  JAVA_VERSION: 17
-  ANDROID_API_LEVEL: 34
-  ANDROID_APK: example/android/app/build/outputs/apk/release/app-release.apk
 
 jobs:
   android:
     name: Android emulator
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      JAVA_VERSION: 17
+      ANDROID_API_LEVEL: 34
+      ANDROID_APK: example/android/app/build/outputs/apk/release/app-release.apk
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -83,6 +85,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Run scenarios
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.ANDROID_API_LEVEL }}
@@ -100,4 +103,86 @@ jobs:
         with:
           name: e2e-android
           path: e2e/artifacts/android
+          if-no-files-found: ignore
+
+  ios:
+    name: iOS simulator
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      RUBY_VERSION: '3.3'
+      # React Native 0.76.3 doesn't build with Xcode 16.3's newer clang.
+      DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
+      IOS_DEVICE: iPhone 16
+      IOS_DERIVED_DATA: example/ios/build
+      IOS_APP: example/ios/build/Build/Products/Release-iphonesimulator/example.app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      # As with the APK, driver or scenario changes reuse the built app.
+      - name: Restore example app
+        id: app
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.IOS_APP }}
+          key: ios-app-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**') }}
+
+      - name: Install dependencies
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npm ci --prefix example
+
+      - name: Setup Ruby
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+          working-directory: example
+
+      - name: Install pods
+        if: steps.app.outputs.cache-hit != 'true'
+        working-directory: example/ios
+        run: bundle exec pod install
+
+      - name: Build example app
+        if: steps.app.outputs.cache-hit != 'true'
+        run: >
+          xcodebuild build
+          -workspace example/ios/example.xcworkspace
+          -scheme example
+          -configuration Release
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath ${{ env.IOS_DERIVED_DATA }}
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run scenarios
+        timeout-minutes: 30
+        run: >
+          node e2e/ios/run.mjs
+          --app ${{ env.IOS_APP }}
+          --device '${{ env.IOS_DEVICE }}'
+          --out e2e/artifacts/ios
+
+      - name: Upload recordings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-ios
+          path: e2e/artifacts/ios
           if-no-files-found: ignore

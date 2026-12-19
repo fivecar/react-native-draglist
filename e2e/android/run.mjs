@@ -8,10 +8,10 @@
 // Needs adb on PATH, one device, and the example app installed.
 
 import {execFileSync, spawn} from 'node:child_process';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {dirname, join} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {parseArgs} from 'node:util';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+
+import {parseCommandLine, runAll, sleep, spec} from '../shared/harness.mjs';
 
 const PACKAGE = 'com.example';
 const ACTIVITY = `${PACKAGE}/.MainActivity`;
@@ -38,25 +38,17 @@ const STEADY_TOLERANCE_PX = 2;
 const SWIPE_MS = 250;
 const MAX_SCROLL_SWIPES = 12;
 const RECORD_BIT_RATE = '4000000';
+// No adb call should take this long; one that does has hung (e.g. uiautomator
+// waiting forever for the app to go idle), so fail the scenario instead.
+const ADB_TIMEOUT_MS = 60_000;
 
-const here = dirname(fileURLToPath(import.meta.url));
-const spec = JSON.parse(
-  readFileSync(join(here, '..', 'scenarios.json'), 'utf8'),
-);
-
-const {values: args} = parseArgs({
-  options: {
-    out: {type: 'string', default: join(here, '..', 'artifacts', PLATFORM)},
-    only: {type: 'string'},
-  },
-});
-
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const args = parseCommandLine(PLATFORM);
 
 function adb(...argv) {
   return execFileSync('adb', argv, {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    timeout: ADB_TIMEOUT_MS,
   });
 }
 
@@ -433,6 +425,7 @@ function startRecording(name) {
 function screenshot(name) {
   const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], {
     maxBuffer: 64 * 1024 * 1024,
+    timeout: ADB_TIMEOUT_MS,
   });
   writeFileSync(join(args.out, `${name}.png`), png);
 }
@@ -443,6 +436,7 @@ async function runScenario(scenario) {
   try {
     for (const step of scenario.steps) {
       const [kind, params] = Object.entries(step)[0];
+      console.log(`      ${kind} ${JSON.stringify(params)}`);
       await STEPS[kind](params);
     }
   } finally {
@@ -451,48 +445,10 @@ async function runScenario(scenario) {
   }
 }
 
-async function main() {
-  mkdirSync(args.out, {recursive: true});
-  const only = args.only?.split(',');
-  const scenarios = spec.scenarios.filter(
-    s =>
-      (!s.platforms || s.platforms.includes(PLATFORM)) &&
-      (!only || only.includes(s.name)),
-  );
-  const results = [];
-
-  for (const scenario of scenarios) {
-    const started = Date.now();
-    let error = null;
-    try {
-      await runScenario(scenario);
-    } catch (e) {
-      error = e;
-    }
-    const seconds = ((Date.now() - started) / 1000).toFixed(1);
-    results.push({name: scenario.name, case: scenario.case, error, seconds});
-    console.log(
-      `${error ? 'FAIL' : 'pass'}  ${scenario.name} (${seconds}s)${error ? `\n      ${error.message}` : ''}`,
-    );
-  }
-
-  const failed = results.filter(r => r.error);
-  const report = [
-    `### Android e2e: ${results.length - failed.length}/${results.length} passed`,
-    '',
-    '| Scenario | Case | Result |',
-    '| --- | --- | --- |',
-    ...results.map(
-      r =>
-        `| ${r.name} | ${r.case} | ${r.error ? `❌ ${r.error.message}` : '✅'} |`,
-    ),
-    '',
-  ].join('\n');
-  writeFileSync(join(args.out, 'report.md'), report);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    writeFileSync(process.env.GITHUB_STEP_SUMMARY, report, {flag: 'a'});
-  }
-  process.exitCode = failed.length ? 1 : 0;
-}
-
-await main();
+await runAll({
+  platform: PLATFORM,
+  title: 'Android e2e',
+  out: args.out,
+  only: args.only,
+  run: runScenario,
+});

@@ -3,7 +3,7 @@
 ## Build Commands
 
 - `npm run build` — builds via microbundle-crl (`--no-compress --format modern,cjs`) into `dist/`
-- `npm run release` — releases via release-it (with conventional changelog and GitHub release)
+- Releases are automatic: every push to `main` runs `.github/workflows/release.yml`, where semantic-release reads the conventional commit messages (`fix:` → patch, `feat:` → minor, `build(deps):` → patch), publishes to npm via Trusted Publishing (OIDC, no token) and writes the GitHub release. So squash-merge PRs with a conventional title. `package.json`'s version stays `0.0.0-development`; tags (no `v` prefix) are the source of truth.
 - `npm run prepare` — runs build automatically on `npm install`
 - `npm test` — runs the Jest regression suite in `src/__tests__/` (responder termination, mid-drag data changes, key stability, mirrored/RTL layouts). No linting configured.
 

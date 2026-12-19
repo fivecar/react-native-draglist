@@ -110,8 +110,8 @@ enum Edge: String, Decodable {
 }
 
 // An item's center ("hello", or {"item", "alongDp"} to nudge it along the
-// list's axis), or a point beyondDp past one edge of a list. iOS points are
-// the same unit as Android dp.
+// list's axis), or a point beyondDp past one edge of a list (a negative
+// beyondDp is inside it). iOS points are the same unit as Android dp.
 enum Waypoint: Decodable {
   case item(name: String, alongDp: Double)
   case edge(list: String, edge: Edge, beyondDp: Double)

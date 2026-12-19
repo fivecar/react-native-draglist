@@ -371,6 +371,9 @@ async function drag({list, path, holdStartMs, holdEndMs}) {
   ];
   for (let i = 1; i < points.length; i++) {
     commands.push(...movesBetween(points[i - 1], points[i]));
+    if (path[i].holdMs !== undefined) {
+      commands.push(pause(path[i].holdMs));
+    }
   }
   commands.push(
     pause(holdEndMs ?? timing.holdEndMs),

@@ -72,6 +72,19 @@ export function architectureText(arch) {
   return spec.app.architectureTextPrefix + arch;
 }
 
+// Whether a step has a holdMs that isn't a positive pause at an interior
+// waypoint of a drag. The drag's own holdStartMs and holdEndMs cover its ends,
+// and other steps don't pause mid-path.
+function hasMisplacedHold(step) {
+  const path = step.drag?.path ?? step.swipe?.path ?? [];
+  const isInterior = i => step.drag && i > 0 && i < path.length - 1;
+  const isPause = ms => Number.isFinite(ms) && ms > 0;
+  return path.some(
+    ({holdMs}, i) =>
+      holdMs !== undefined && !(isInterior(i) && isPause(holdMs)),
+  );
+}
+
 export function scenariosFor(platform, only) {
   const names = only?.split(',');
   const unknown = names?.filter(
@@ -90,6 +103,13 @@ export function scenariosFor(platform, only) {
         throw new Error(
           `Scenario ${name} has a step that isn't exactly one of ` +
             `${STEP_KINDS.join(', ')}: ${JSON.stringify(step)}`,
+        );
+      }
+      if (hasMisplacedHold(step)) {
+        throw new Error(
+          `Scenario ${name} has a holdMs that isn't a positive number on a ` +
+            `waypoint inside a drag's path (use holdStartMs or holdEndMs ` +
+            `for its ends): ${JSON.stringify(step)}`,
         );
       }
     }

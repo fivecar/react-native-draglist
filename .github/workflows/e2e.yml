@@ -15,6 +15,7 @@ on:
       - package.json
       - package-lock.json
       - .github/workflows/e2e.yml
+      - .github/actions/ios-example-deps/**
   workflow_dispatch:
 
 permissions:
@@ -128,7 +129,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     env:
-      RUBY_VERSION: '3.3'
       # The newest Xcode 16 on macos-15 that ships a matching simulator runtime.
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_DEVICE: iPhone 16
@@ -153,26 +153,13 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.IOS_APP }}
-          key: ios-app-v${{ env.E2E_BUILD_CACHE_VERSION }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**') }}
+          key: ios-app-v${{ env.E2E_BUILD_CACHE_VERSION }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**', '.github/actions/ios-example-deps/**') }}
 
       - name: Install dependencies
         if: steps.app.outputs.cache-hit != 'true'
-        run: |
-          npm ci
-          npm ci --prefix example
-
-      - name: Setup Ruby
-        if: steps.app.outputs.cache-hit != 'true'
-        uses: ruby/setup-ruby@v1
+        uses: ./.github/actions/ios-example-deps
         with:
-          ruby-version: ${{ env.RUBY_VERSION }}
-          bundler-cache: true
-          working-directory: example
-
-      - name: Install pods
-        if: steps.app.outputs.cache-hit != 'true'
-        working-directory: example/ios
-        run: RCT_NEW_ARCH_ENABLED=${{ matrix.arch == 'new' && '1' || '0' }} bundle exec pod install
+          arch: ${{ matrix.arch }}
 
       - name: Build example app
         if: steps.app.outputs.cache-hit != 'true'

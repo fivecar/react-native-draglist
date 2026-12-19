@@ -28,6 +28,9 @@ const STEP_KINDS = [
 // them after spec.app.architectureTextPrefix.
 const ARCHITECTURES = ['new', 'old'];
 
+// The report's row (and final screenshot's name) for the architecture check.
+const ARCHITECTURE_CHECK = 'architecture';
+
 // A screen recorder that hasn't started writing frames by then has hung.
 const RECORDING_START_TIMEOUT_MS = 30_000;
 
@@ -113,6 +116,18 @@ export function exitOf(child) {
   });
 }
 
+// Runs fn, then keeps what the screen ended on (driver.saveFinalScreen(name)),
+// even if fn failed, so a failure can be read afterwards.
+async function keepingFinalScreen(name, driver, fn) {
+  try {
+    await fn();
+  } finally {
+    await bestEffort('save the final screen', () =>
+      driver.saveFinalScreen(name),
+    );
+  }
+}
+
 // One scenario, recorded. The driver provides:
 // - prepare(scenario): readies the app;
 // - startRecording(name): {started, stop}, where started resolves once frames
@@ -122,18 +137,17 @@ export function exitOf(child) {
 async function runRecorded(scenario, driver) {
   let recording = null;
   try {
-    await driver.prepare(scenario);
-    recording = driver.startRecording(scenario.name);
-    await withTimeout(
-      recording.started,
-      RECORDING_START_TIMEOUT_MS,
-      'Starting the screen recording',
-    );
-    await driver.run(scenario);
+    await keepingFinalScreen(scenario.name, driver, async () => {
+      await driver.prepare(scenario);
+      recording = driver.startRecording(scenario.name);
+      await withTimeout(
+        recording.started,
+        RECORDING_START_TIMEOUT_MS,
+        'Starting the screen recording',
+      );
+      await driver.run(scenario);
+    });
   } finally {
-    await bestEffort('save the final screen', () =>
-      driver.saveFinalScreen(scenario.name),
-    );
     if (recording) {
       await bestEffort('finish the recording', recording.stop);
     }
@@ -171,10 +185,13 @@ export async function runAll({platform, title, out, only, arch, driver}) {
     results.push(
       await runCheck(
         {
-          name: 'architecture',
+          name: ARCHITECTURE_CHECK,
           case: `The app runs on React Native's ${arch} architecture`,
         },
-        () => driver.checkArchitecture(arch),
+        () =>
+          keepingFinalScreen(ARCHITECTURE_CHECK, driver, () =>
+            driver.checkArchitecture(arch),
+          ),
       ),
     );
   }

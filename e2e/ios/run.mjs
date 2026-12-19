@@ -14,7 +14,13 @@ import {writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {exitOf, parseCommandLine, runAll, spec} from '../shared/harness.mjs';
+import {
+  exitOf,
+  parseCommandLine,
+  runAll,
+  sleep,
+  spec,
+} from '../shared/harness.mjs';
 
 const PLATFORM = 'ios';
 const DEFAULT_DEVICE = 'iPhone 16';
@@ -23,6 +29,12 @@ const ARCHITECTURE_TEST = 'Tests/ScenarioTests/testArchitecture';
 // recordVideo says this on stderr once frames are being written.
 const RECORDING_STARTED = /Recording started/;
 const MAX_FAILURE_LINES = 5;
+// Each test run reinstalls the XCUITest runner, and the simulator sometimes
+// refuses to launch it while the previous install is still finishing. No test
+// ran then, so the run is retried after a pause.
+const RUNNER_BUSY = /is installing or uninstalling, and cannot be launched/;
+const RUNNER_BUSY_RETRIES = 2;
+const RUNNER_BUSY_WAIT_MS = 5000;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = parseCommandLine(PLATFORM, {
@@ -148,21 +160,30 @@ function failureSummary(log) {
 // Runs one XCUITest method against the installed app, with the environment
 // that ScenarioTests reads (E2E_SCENARIO, E2E_ARCH), writing xcodebuild's log
 // to logFile. Throws the XCTest failures if it fails.
-function runTest(udid, test, env, logFile) {
+async function runTest(udid, test, env, logFile) {
   const testEnv = {...process.env};
   for (const [key, value] of Object.entries(env)) {
     testEnv[`TEST_RUNNER_${key}`] = value;
   }
-  const result = xcodebuild(
-    'test-without-building',
-    udid,
-    [`-only-testing:${test}`],
-    testEnv,
-  );
-  const log = `${result.stdout}\n${result.stderr}`;
-  writeFileSync(logFile, log);
-  if (result.status !== 0) {
-    throw new Error(failureSummary(log));
+  for (let attempt = 1; ; attempt++) {
+    const result = xcodebuild(
+      'test-without-building',
+      udid,
+      [`-only-testing:${test}`],
+      testEnv,
+    );
+    const log = `${result.stdout}\n${result.stderr}`;
+    writeFileSync(logFile, log);
+    if (result.status === 0) {
+      return;
+    }
+    if (!RUNNER_BUSY.test(log) || attempt > RUNNER_BUSY_RETRIES) {
+      throw new Error(failureSummary(log));
+    }
+    console.log(
+      '      the simulator was still installing the test runner; retrying',
+    );
+    await sleep(RUNNER_BUSY_WAIT_MS);
   }
 }
 

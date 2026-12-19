@@ -457,7 +457,9 @@ const STEPS = {
 // Scenario lifecycle
 
 async function launch() {
-  shell(`am start -W -n ${ACTIVITY}`);
+  // No -W: waiting for readyText covers the launch, and am start -W can
+  // hang on a busy emulator past the adb timeout.
+  shell(`am start -n ${ACTIVITY}`);
   await waitForText(app.readyText);
 }
 

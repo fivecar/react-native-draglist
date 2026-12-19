@@ -127,9 +127,12 @@ function* walk(node) {
   }
 }
 
-// uiautomator couldn't read the window, e.g. a cold-starting app's blank first
-// frame, whose window has no view hierarchy yet ("null root node").
-class DumpFailedError extends Error {}
+// uiautomator couldn't read the window within DUMP_ATTEMPTS: the screen kept
+// animating, or the window had no view hierarchy yet ("null root node"), as a
+// cold-starting app's blank first frame can on a slow emulator.
+class DumpFailedError extends Error {
+  name = 'DumpFailedError';
+}
 
 // The window's view hierarchy as uiautomator XML.
 async function dumpHierarchy() {

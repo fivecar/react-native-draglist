@@ -107,9 +107,10 @@ jobs:
           disable-animations: true
           # The freshly booted emulator's launcher can stop responding while
           # the app starts, and its ANR dialog then covers the app. A test
-          # device hides error dialogs (Android quietly restarts the hung app
-          # instead); the app's own crashes still fail the scenario and show in
-          # its saved logcat.
+          # device hides error dialogs: Android kills a hung app instead of
+          # asking, and the launcher, being home, comes straight back. An ANR
+          # or crash in the example app still kills it, so the scenario fails,
+          # and its saved logcat shows "ANR in" or "FATAL EXCEPTION".
           script: |
             adb shell settings put global hide_error_dialogs 1
             adb install -r ${{ env.ANDROID_APK }}

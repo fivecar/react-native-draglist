@@ -1,5 +1,11 @@
 import React from "react";
-import { FlatList, I18nManager, PanResponder, Text } from "react-native";
+import {
+  FlatList,
+  I18nManager,
+  PanResponder,
+  StyleSheet,
+  Text,
+} from "react-native";
 import TestRenderer, { act, ReactTestRenderer } from "react-test-renderer";
 import DragList, { DragListRenderItemInfo } from "../index";
 
@@ -491,8 +497,8 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
     );
     // Inspect the composite Animated.View's props (NOT the host view): the
     // host receives resolved numbers either way, but the composite props show
-    // whether the transform is a live Animated node or a plain number. Only a
-    // plain number is applied atomically with the layout commit.
+    // whether the transform is a live Animated node or a plain value. Only a
+    // plain (non-Animated) value is applied atomically with the layout commit.
     return cells.map(cell => {
       const animatedView = cell.findAll(
         (node: any) =>
@@ -540,6 +546,50 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
     for (const transform of cellTransforms(harness)) {
       expect(transform).toEqual([]);
     }
+  });
+
+  // What actually reaches each cell's native view: the host View's resolved
+  // transform. Animated may have moved a view with setNativeProps since its
+  // last render, which only a prop React sees as changed overrides, so the
+  // drop commit must send every cell a transform unequal to any it rendered
+  // mid-drag, including a mid-drag render at offset 0.
+  function hostTransforms(harness: Harness): Array<unknown> {
+    const cells = harness.renderer.root.findAll(
+      node =>
+        typeof node.type === "function" &&
+        node.type.name === "CellRendererComponent"
+    );
+    return cells.map(cell => {
+      const hostView = cell.find(
+        (node: any) => typeof node.type === "string" && node.props.style
+      );
+      return StyleSheet.flatten(hostView.props.style).transform;
+    });
+  }
+
+  it("sends every cell a transform in the drop commit that differs from its mid-drag render at offset 0", async () => {
+    const harness = renderDragList({ onReordered: () => {} });
+    await startGrantedDrag(harness);
+    const midDrag = hostTransforms(harness);
+    await act(async () => {
+      harness.config.onPanResponderMove?.(
+        {} as any,
+        { x0: 0, y0: ITEM_EXTENT / 2, dx: 0, dy: 120 } as any
+      );
+    });
+    await act(async () => {
+      harness.config.onPanResponderRelease?.(
+        {} as any,
+        { x0: 0, y0: ITEM_EXTENT / 2, dx: 0, dy: 120 } as any
+      );
+    });
+    harness.update(["beta", "alpha", "gamma"]);
+
+    const dropped = hostTransforms(harness);
+    expect(dropped).toHaveLength(midDrag.length);
+    dropped.forEach((transform, i) => {
+      expect(transform).not.toEqual(midDrag[i]);
+    });
   });
 
   it("tears down the drag via the grace fallback when the parent never echoes new data after onReordered", async () => {

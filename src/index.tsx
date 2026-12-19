@@ -339,8 +339,10 @@ function DragListImpl<T>(
   // is NOT restored when nodes detach on Fabric. That overlay is what caused
   // years of drop glitches: items flashing at their old position (#76, #107,
   // #114), items turning invisible after a drag (#81, #95), and setValue
-  // silently not applying (#53). With JS-driven values, what we render is a
-  // pure function of JS state and commits atomically with layout changes.
+  // silently not applying (#53). JS-driven values still move views between
+  // renders with setNativeProps, which sticks until React sends that prop
+  // again, so what idle cells render must always differ from what they render
+  // mid-drag: see IDLE_TRANSFORM.
   const pan = useRef(new Animated.Value(0)).current;
   const setPan = useCallback(
     (value: number) => {

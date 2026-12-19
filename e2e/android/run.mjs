@@ -127,6 +127,10 @@ function* walk(node) {
   }
 }
 
+// uiautomator couldn't read the window, e.g. a cold-starting app's blank first
+// frame, whose window has no view hierarchy yet ("null root node").
+class DumpFailedError extends Error {}
+
 // The window's view hierarchy as uiautomator XML.
 async function dumpHierarchy() {
   for (let attempt = 1; ; attempt++) {
@@ -136,7 +140,7 @@ async function dumpHierarchy() {
       return out.slice(0, end + '</hierarchy>'.length);
     }
     if (attempt === DUMP_ATTEMPTS) {
-      throw new Error(`uiautomator dump failed: ${out.trim()}`);
+      throw new DumpFailedError(`uiautomator dump failed: ${out.trim()}`);
     }
     await sleep(POLL_MS);
   }
@@ -236,13 +240,25 @@ function axisOf(listName) {
 
 async function waitForText(text) {
   const deadline = Date.now() + timing.launchTimeoutMs;
+  let dumpFailure;
   while (Date.now() < deadline) {
-    if ((await Screen.read()).hasText(text)) {
-      return;
+    try {
+      if ((await Screen.read()).hasText(text)) {
+        return;
+      }
+      dumpFailure = undefined;
+    } catch (error) {
+      // A slow emulator can show a starting app's blank window for longer
+      // than dumpHierarchy retries; that's still "not there yet".
+      if (!(error instanceof DumpFailedError)) {
+        throw error;
+      }
+      dumpFailure = error;
     }
     await sleep(POLL_MS);
   }
-  throw new Error(`Timed out waiting for "${text}"`);
+  const detail = dumpFailure ? ` (${dumpFailure.message})` : '';
+  throw new Error(`Timed out waiting for "${text}"${detail}`);
 }
 
 // Every list's visible rows and where they are, or null for a list that isn't
@@ -552,8 +568,9 @@ async function saveFinalScreen(name) {
     timeout: ADB_TIMEOUT_MS,
   });
   writeFileSync(join(args.out, `${name}.png`), png);
-  writeFileSync(join(args.out, `${name}.xml`), await dumpHierarchy());
+  // Before the hierarchy, which a hung or blank window can fail to give.
   writeFileSync(join(args.out, `${name}.logcat.txt`), adb('logcat', '-d'));
+  writeFileSync(join(args.out, `${name}.xml`), await dumpHierarchy());
 }
 
 async function run(scenario) {

@@ -26,6 +26,11 @@ concurrency:
 
 env:
   NODE_VERSION: 22
+  # Part of the built-app cache keys below. Bump it when a build step changes
+  # in a way the hashed files don't show (e.g. a Gradle or xcodebuild flag).
+  E2E_BUILD_CACHE_VERSION: 1
+  # Recordings are for reviewing a PR's run, not for keeping.
+  ARTIFACT_RETENTION_DAYS: 14
 
 jobs:
   android:
@@ -60,7 +65,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.ANDROID_APK }}
-          key: android-apk-${{ matrix.arch }}-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/android/**') }}
+          key: android-apk-v${{ env.E2E_BUILD_CACHE_VERSION }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/android/**') }}
 
       - name: Install dependencies
         if: steps.apk.outputs.cache-hit != 'true'
@@ -101,7 +106,7 @@ jobs:
           disable-animations: true
           script: |
             adb install -r ${{ env.ANDROID_APK }}
-            node e2e/android/run.mjs --out e2e/artifacts/android
+            node e2e/android/run.mjs --arch ${{ matrix.arch }} --out e2e/artifacts/android
 
       - name: Upload recordings
         if: always()
@@ -110,6 +115,7 @@ jobs:
           name: e2e-android-${{ matrix.arch }}
           path: e2e/artifacts/android
           if-no-files-found: ignore
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
 
   ios:
     name: iOS simulator (${{ matrix.arch }} arch)
@@ -145,7 +151,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.IOS_APP }}
-          key: ios-app-${{ matrix.arch }}-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**') }}
+          key: ios-app-v${{ env.E2E_BUILD_CACHE_VERSION }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**') }}
 
       - name: Install dependencies
         if: steps.app.outputs.cache-hit != 'true'
@@ -187,6 +193,7 @@ jobs:
           node e2e/ios/run.mjs
           --app ${{ env.IOS_APP }}
           --device '${{ env.IOS_DEVICE }}'
+          --arch ${{ matrix.arch }}
           --out e2e/artifacts/ios
 
       - name: Upload recordings
@@ -196,3 +203,4 @@ jobs:
           name: e2e-ios-${{ matrix.arch }}
           path: e2e/artifacts/ios
           if-no-files-found: ignore
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}

@@ -3,6 +3,8 @@ import Foundation
 // e2e/scenarios.json, which the test bundle carries as a resource. See its
 // $comment for what each step means.
 struct Spec: Decodable {
+  let app: AppSpec
+  let timing: Timing
   let rowTestIDPrefix: String
   let lists: [String: ListSpec]
   let scenarios: [Scenario]
@@ -14,6 +16,28 @@ struct Spec: Decodable {
     }
     return try JSONDecoder().decode(Spec.self, from: Data(contentsOf: url))
   }
+}
+
+struct AppSpec: Decodable {
+  let iosBundleId: String
+  let readyText: String
+  let rtlText: String
+  let architectureTextPrefix: String
+}
+
+// Milliseconds, as in scenarios.json; the seconds XCTest takes are below.
+struct Timing: Decodable {
+  let launchTimeoutMs: Double
+  let elementTimeoutMs: Double
+  let holdStartMs: Double
+  let holdEndMs: Double
+  let settleMinMs: Double
+  let settlePollMs: Double
+  let settleTimeoutMs: Double
+}
+
+extension Double {
+  var msToSeconds: TimeInterval { self / 1000 }
 }
 
 struct ListSpec: Decodable {

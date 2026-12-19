@@ -18,6 +18,9 @@ const SOUND_OF_SILENCE = ['hello', 'darkness', 'my', 'old', 'friend'];
 const HORZ_ITEMS = Array.from({length: 20}, (_, i) => `h${i}`);
 // Each row's testID is this plus its item, so UI tests (e2e/) can find rows.
 const ROW_TEST_ID_PREFIX = 'row-';
+// React Native installs nativeFabricUIManager only on the new architecture.
+// Shown so testers and UI tests (e2e/) can tell which one the app runs on.
+const ARCHITECTURE = 'nativeFabricUIManager' in globalThis ? 'new' : 'old';
 
 function toggleRTL() {
   const next = !I18nManager.isRTL;
@@ -126,6 +129,7 @@ export default function DraggableLyrics() {
             onPress={toggleRTL}
             title={`Switch to ${I18nManager.isRTL ? 'LTR' : 'RTL'}`}
           />
+          <Text style={styles.dirLabel}>Arch: {ARCHITECTURE}</Text>
         </View>
         <Text style={styles.header}>Basic List</Text>
         <DragList

@@ -1,5 +1,23 @@
 {
-  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. A hold presses an item without moving for ms; Android also checks mid-press that no row in its list moved, while iOS (XCUITest can't read the screen during a press) only checks what it leaves behind. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "app": {
+    "$comment": "The example app as both drivers find it. readyText shows once its JS has rendered; it shows rtlText under RTL, and architectureTextPrefix plus \"new\" or \"old\" for the React Native architecture it runs on.",
+    "androidPackage": "com.example",
+    "iosBundleId": "org.reactjs.native.example.example",
+    "readyText": "Basic List",
+    "rtlText": "Direction: RTL",
+    "architectureTextPrefix": "Arch: "
+  },
+  "timing": {
+    "$comment": "Shared by both drivers. A drag holds holdStartMs before its first move (so the row's onPressIn has started the drag) and holdEndMs after its last, unless the step says otherwise. After each gesture or tap, the drivers wait settleMinMs (longer than the library's REORDER_RESET_GRACE_MILLIS, so a drop's fallback reset has happened), then read every list's rows every settlePollMs until two reads match, and fail if they're still moving settleTimeoutMs later.",
+    "launchTimeoutMs": 60000,
+    "elementTimeoutMs": 5000,
+    "holdStartMs": 400,
+    "holdEndMs": 300,
+    "settleMinMs": 2000,
+    "settlePollMs": 300,
+    "settleTimeoutMs": 10000
+  },
   "rowTestIDPrefix": "row-",
   "lists": {
     "basic": { "testID": "basic-list", "horizontal": false },
@@ -88,6 +106,7 @@
       "case": "Tapping \"Scroll to End\" and \"Scroll to Top\" (forwardRef)",
       "steps": [
         { "tap": "Scroll to End" },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "friend9"] } },
         { "tap": "Scroll to Top" },
         { "expectOrder": { "list": "scroll", "run": ["hello8", "darkness8", "my8"] } }
       ]

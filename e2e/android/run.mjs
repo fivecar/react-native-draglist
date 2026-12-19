@@ -5,27 +5,27 @@
 // final screenshot in the output folder.
 //
 // Usage: node e2e/android/run.mjs [--out DIR] [--only NAME[,NAME...]]
+//          [--arch new|old]
 // Needs adb on PATH, one device, and the example app installed.
 
 import {execFileSync, spawn} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
-import {parseCommandLine, runAll, sleep, spec} from '../shared/harness.mjs';
+import {
+  architectureText,
+  parseCommandLine,
+  runAll,
+  sleep,
+  spec,
+} from '../shared/harness.mjs';
 
-const PACKAGE = 'com.example';
-const ACTIVITY = `${PACKAGE}/.MainActivity`;
+const {app, timing} = spec;
+const ACTIVITY = `${app.androidPackage}/.MainActivity`;
 const PLATFORM = 'android';
-// Text that only shows once the app's JS has rendered.
-const READY_TEXT = 'Basic List';
-const READY_TIMEOUT_MS = 60_000;
 const POLL_MS = 500;
 // uiautomator refuses to dump while the screen animates; retry that long.
 const DUMP_ATTEMPTS = 5;
-// Before the first move, so the row's onPressIn has started the drag.
-const DEFAULT_HOLD_START_MS = 400;
-// After the last move, before lifting.
-const DEFAULT_HOLD_END_MS = 300;
 // PanResponder only grants on the first MOVE and measures the drag from
 // there, so whatever that move covers is lost. A one-pixel first move grabs
 // the item where the finger is, as a real touch's first few pixels do.
@@ -35,12 +35,11 @@ const GRAB_NUDGE_PX = 1;
 const DP_PER_MOVE = 24;
 const MIN_MOVES_PER_SEGMENT = 3;
 const MAX_MOVES_PER_SEGMENT = 16;
-// Lets the drop settle (reorder, grace timer, re-render) before reading.
-const SETTLE_MS = 1_000;
 // A row that moved by more than this during a press counts as a jump.
 const STEADY_TOLERANCE_PX = 2;
-// Neighboring rows' edges may be this far apart or overlap this much (row
-// borders round to whole pixels) and still count as tiled.
+// Neighboring rows' edges may be this far apart or overlap this much and
+// still count as tiled. Row borders round to whole physical pixels here, one
+// each way, where iOS reports frames in points (see ScenarioTests.swift).
 const TILE_TOLERANCE_PX = 2;
 const RECORD_BIT_RATE = '4000000';
 // No adb call should take this long; one that does has hung (e.g. uiautomator
@@ -69,9 +68,9 @@ function shell(command) {
   return adb('shell', command);
 }
 
-const density = Number(
-  /(\d+)\s*$/.exec(shell('wm density').trim().split('\n').pop())[1],
-) / 160;
+const density =
+  Number(/(\d+)\s*$/.exec(shell('wm density').trim().split('\n').pop())[1]) /
+  160;
 const dp = n => Math.round(n * density);
 
 // ---------------------------------------------------------------------------
@@ -159,10 +158,15 @@ class Screen {
     return !!this.find(node => node.attrs.text === text);
   }
 
-  list(name) {
+  findList(name) {
     const {testID} = spec.lists[name];
-    const node = this.find(n => n.attrs['resource-id'] === testID);
+    return this.find(n => n.attrs['resource-id'] === testID);
+  }
+
+  list(name) {
+    const node = this.findList(name);
     if (!node) {
+      const {testID} = spec.lists[name];
       throw new Error(`List ${name} (testID ${testID}) is not on screen`);
     }
     return node;
@@ -225,7 +229,7 @@ function axisOf(listName) {
 }
 
 async function waitForText(text) {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
+  const deadline = Date.now() + timing.launchTimeoutMs;
   while (Date.now() < deadline) {
     if ((await Screen.read()).hasText(text)) {
       return;
@@ -233,6 +237,39 @@ async function waitForText(text) {
     await sleep(POLL_MS);
   }
   throw new Error(`Timed out waiting for "${text}"`);
+}
+
+// Every list's visible rows and where they are, or null for a list that isn't
+// on screen (e.g. behind a dialog), as a string to compare reads by.
+function rowLayout(screen) {
+  return JSON.stringify(
+    Object.keys(spec.lists).map(list =>
+      screen.findList(list)
+        ? screen.visibleRows(list).map(({name, bounds}) => [name, bounds])
+        : null,
+    ),
+  );
+}
+
+// Waits until the rows have stopped moving (see timing in scenarios.json).
+async function settle() {
+  await sleep(timing.settleMinMs);
+  const deadline = Date.now() + timing.settleTimeoutMs;
+  let previous = rowLayout(await Screen.read());
+  for (;;) {
+    await sleep(timing.settlePollMs);
+    const current = rowLayout(await Screen.read());
+    if (current === previous) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Rows were still moving ${timing.settleTimeoutMs / 1000}s after ` +
+          `the gesture`,
+      );
+    }
+    previous = current;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -251,7 +288,8 @@ function resolvePoint(screen, listName, waypoint, origin) {
     return point;
   }
   const frame = screen.list(waypoint.list).bounds;
-  const [start, end] = axis === 'x' ? [frame.x1, frame.x2] : [frame.y1, frame.y2];
+  const [start, end] =
+    axis === 'x' ? [frame.x1, frame.x2] : [frame.y1, frame.y2];
   const point = {...origin};
   point[axis] =
     waypoint.edge === 'end'
@@ -296,18 +334,18 @@ async function drag({list, path, holdStartMs, holdEndMs}) {
   grab[axis] += Math.sign(points[1][axis] - points[0][axis]) * GRAB_NUDGE_PX;
   const commands = [
     motion('DOWN', points[0]),
-    pause(holdStartMs ?? DEFAULT_HOLD_START_MS),
+    pause(holdStartMs ?? timing.holdStartMs),
     motion('MOVE', grab),
   ];
   for (let i = 1; i < points.length; i++) {
     commands.push(...movesBetween(points[i - 1], points[i]));
   }
   commands.push(
-    pause(holdEndMs ?? DEFAULT_HOLD_END_MS),
+    pause(holdEndMs ?? timing.holdEndMs),
     motion('UP', points[points.length - 1]),
   );
   shell(commands.join('; '));
-  await sleep(SETTLE_MS);
+  await settle();
 }
 
 // Presses an item without moving and checks mid-press that no row in its list
@@ -337,7 +375,7 @@ async function hold({list, item, ms}) {
   } finally {
     shell(motion('UP', point));
   }
-  await sleep(SETTLE_MS);
+  await settle();
 }
 
 async function swipe({list, path, ms}) {
@@ -345,7 +383,7 @@ async function swipe({list, path, ms}) {
   const from = resolvePoint(screen, list, path[0]);
   const to = resolvePoint(screen, list, path[1], from);
   shell(`input swipe ${from.x} ${from.y} ${to.x} ${to.y} ${ms}`);
-  await sleep(SETTLE_MS);
+  await settle();
 }
 
 // Android Buttons render their titles in caps, so labels match regardless of
@@ -360,7 +398,7 @@ async function tap(label) {
   }
   const {x, y} = center(node.bounds);
   shell(`input tap ${x} ${y}`);
-  await sleep(SETTLE_MS);
+  await settle();
 }
 
 // ---------------------------------------------------------------------------
@@ -416,37 +454,71 @@ const STEPS = {
 
 async function launch() {
   shell(`am start -W -n ${ACTIVITY}`);
-  await waitForText(READY_TEXT);
+  await waitForText(app.readyText);
 }
 
 async function freshLaunch({rtl}) {
-  shell(`pm clear ${PACKAGE}`);
+  shell(`pm clear ${app.androidPackage}`);
   await launch();
   if (rtl) {
     // forceRTL persists, but only takes effect on a new process.
     await tap('Switch to RTL');
     await tap('OK');
-    shell(`am force-stop ${PACKAGE}`);
+    shell(`am force-stop ${app.androidPackage}`);
     await launch();
-    await waitForText('Direction: RTL');
+    await waitForText(app.rtlText);
+  }
+}
+
+// Fails unless the app runs on the architecture that --arch names, so a build
+// misconfiguration can't pass as the other architecture's results.
+async function expectArchitecture(arch) {
+  await freshLaunch({rtl: false});
+  const expected = architectureText(arch);
+  const shown = (await Screen.read()).find(node =>
+    node.attrs.text?.startsWith(app.architectureTextPrefix),
+  )?.attrs.text;
+  if (shown !== expected) {
+    throw new Error(
+      `The app shows "${shown ?? 'no architecture'}", expected "${expected}"`,
+    );
   }
 }
 
 function startRecording(name) {
   const remote = `/sdcard/e2e-${name}.mp4`;
+  shell(`rm -f ${remote}`);
   const child = spawn(
     'adb',
     ['shell', 'screenrecord', '--bit-rate', RECORD_BIT_RATE, remote],
     {stdio: 'ignore'},
   );
   const exited = new Promise(resolve => child.on('exit', resolve));
-  return async () => {
-    // SIGINT makes screenrecord finish the file; killing adb would truncate it.
-    shell('pkill -INT screenrecord');
-    await exited;
-    adb('pull', remote, join(args.out, `${name}.mp4`));
-    shell(`rm ${remote}`);
+  return {
+    started: recordingStarted(remote, exited),
+    async stop() {
+      // SIGINT makes screenrecord finish the file; killing adb would truncate
+      // it.
+      shell('pkill -INT screenrecord');
+      await exited;
+      adb('pull', remote, join(args.out, `${name}.mp4`));
+      shell(`rm ${remote}`);
+    },
   };
+}
+
+// screenrecord starts writing its file once the encoder has its first frame.
+async function recordingStarted(remote, exited) {
+  let exitCode;
+  exited.then(code => {
+    exitCode = code;
+  });
+  while (Number(shell(`stat -c %s ${remote} 2>/dev/null || echo 0`)) === 0) {
+    if (exitCode !== undefined) {
+      throw new Error(`screenrecord exited (${exitCode})`);
+    }
+    await sleep(POLL_MS);
+  }
 }
 
 // A screenshot and the view hierarchy, for reading a failure afterwards.
@@ -459,32 +531,25 @@ async function saveFinalScreen(name) {
   writeFileSync(join(args.out, `${name}.xml`), await dumpHierarchy());
 }
 
-async function runScenario(scenario) {
-  await freshLaunch(scenario);
-  const stopRecording = startRecording(scenario.name);
-  try {
-    for (const step of scenario.steps) {
-      const [kind, params] = Object.entries(step)[0];
-      console.log(`      ${kind} ${JSON.stringify(params)}`);
-      await STEPS[kind](params);
-    }
-    const screen = await Screen.read();
-    for (const list of Object.keys(spec.lists)) {
-      expectTiled(screen, list);
-    }
-  } finally {
-    // Best effort: a failure here mustn't hide the scenario's own error.
-    await saveFinalScreen(scenario.name).catch(e =>
-      console.log(`      couldn't save the final screen: ${e.message}`),
-    );
-    await stopRecording();
+async function run(scenario) {
+  for (const step of scenario.steps) {
+    const [kind, params] = Object.entries(step)[0];
+    console.log(`      ${kind} ${JSON.stringify(params)}`);
+    await STEPS[kind](params);
+  }
+  const screen = await Screen.read();
+  for (const list of Object.keys(spec.lists)) {
+    expectTiled(screen, list);
   }
 }
 
+if (args.arch) {
+  await expectArchitecture(args.arch);
+}
 await runAll({
   platform: PLATFORM,
   title: 'Android e2e',
   out: args.out,
   only: args.only,
-  run: runScenario,
+  driver: {prepare: freshLaunch, startRecording, run, saveFinalScreen},
 });

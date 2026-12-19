@@ -17,10 +17,10 @@ targets:
     type: application
     platform: iOS
     sources: [Host]
-    info:
-      path: Host/Info.plist
-      properties:
-        UILaunchScreen: {}
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
   Tests:
     type: bundle.ui-testing
     platform: iOS

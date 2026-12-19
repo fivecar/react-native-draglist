@@ -5,38 +5,16 @@ import XCTest
 // the installed example app. e2e/ios/run.mjs runs every scenario this way, so
 // each gets its own launch and screen recording.
 final class ScenarioTests: XCTestCase {
-  private static let exampleBundleID = "org.reactjs.native.example.example"
-  // Text that only shows once the app's JS has rendered.
-  private static let readyText = "Basic List"
-  private static let launchTimeout: TimeInterval = 60
-
   override func setUp() {
     continueAfterFailure = false
   }
 
   func testScenario() throws {
-    let name = try XCTUnwrap(
-      ProcessInfo.processInfo.environment["E2E_SCENARIO"],
-      "Set TEST_RUNNER_E2E_SCENARIO to a scenario name")
+    let name = try environment("E2E_SCENARIO")
     let spec = try Spec.load()
     let scenario = try XCTUnwrap(
       spec.scenarios.first { $0.name == name }, "No scenario named \(name)")
-    let rtl = scenario.rtl ?? false
-    let app = XCUIApplication(bundleIdentifier: Self.exampleBundleID)
-
-    // React Native reads these from user defaults, where launch arguments
-    // take precedence, so no state carries over from an earlier scenario.
-    app.launchArguments = [
-      "-RCTI18nUtil_allowRTL", rtl ? "YES" : "NO",
-      "-RCTI18nUtil_forceRTL", rtl ? "YES" : "NO",
-    ]
-    app.launch()
-    XCTAssert(
-      app.staticTexts[Self.readyText].waitForExistence(timeout: Self.launchTimeout),
-      "The example app didn't render")
-    if rtl {
-      XCTAssert(app.staticTexts["Direction: RTL"].exists, "The app isn't in RTL")
-    }
+    let app = launch(spec, rtl: scenario.rtl ?? false)
 
     let driver = Driver(app: app, spec: spec)
     for step in scenario.steps {
@@ -46,6 +24,45 @@ final class ScenarioTests: XCTestCase {
       try driver.expectTiled(list)
     }
   }
+
+  // Checks that the app runs on the React Native architecture that E2E_ARCH
+  // ("new" or "old") names, so a misconfigured build can't pass as the other
+  // architecture's results.
+  func testArchitecture() throws {
+    let expected = try environment("E2E_ARCH")
+    let spec = try Spec.load()
+    let app = launch(spec, rtl: false)
+    let prefix = spec.app.architectureTextPrefix
+    let shown = app.staticTexts
+      .matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    XCTAssertEqual(
+      shown.exists ? shown.label : "no architecture", prefix + expected,
+      "The app runs on another architecture")
+  }
+
+  private func environment(_ key: String) throws -> String {
+    try XCTUnwrap(
+      ProcessInfo.processInfo.environment[key], "Set TEST_RUNNER_\(key)")
+  }
+
+  private func launch(_ spec: Spec, rtl: Bool) -> XCUIApplication {
+    let app = XCUIApplication(bundleIdentifier: spec.app.iosBundleId)
+    // React Native reads these from user defaults, where launch arguments
+    // take precedence, so no state carries over from an earlier scenario.
+    app.launchArguments = [
+      "-RCTI18nUtil_allowRTL", rtl ? "YES" : "NO",
+      "-RCTI18nUtil_forceRTL", rtl ? "YES" : "NO",
+    ]
+    app.launch()
+    XCTAssert(
+      app.staticTexts[spec.app.readyText]
+        .waitForExistence(timeout: spec.timing.launchTimeoutMs.msToSeconds),
+      "The example app didn't render")
+    if rtl {
+      XCTAssert(app.staticTexts[spec.app.rtlText].exists, "The app isn't in RTL")
+    }
+    return app
+  }
 }
 
 struct E2EFailure: Error, CustomStringConvertible {
@@ -53,24 +70,20 @@ struct E2EFailure: Error, CustomStringConvertible {
 }
 
 private final class Driver {
-  // Before the first move, so the row's onPressIn has started the drag.
-  private static let defaultHoldStart: TimeInterval = 0.4
-  // After the last move, before lifting.
-  private static let defaultHoldEnd: TimeInterval = 0.3
   private static let dragVelocity: XCUIGestureVelocity = 400
-  // Neighboring rows' edges may be this far apart or overlap this much (row
-  // borders round to whole points) and still count as tiled.
+  // Neighboring rows' edges may be this far apart or overlap this much and
+  // still count as tiled. Frames are in points, which row borders round to,
+  // where Android reports physical pixels (see e2e/android/run.mjs).
   private static let tileTolerance: CGFloat = 1
-  // Lets the drop settle (reorder, grace timer, re-render) before reading.
-  private static let settle: TimeInterval = 1
-  private static let elementTimeout: TimeInterval = 5
 
   private let app: XCUIApplication
   private let spec: Spec
+  private let elementTimeout: TimeInterval
 
   init(app: XCUIApplication, spec: Spec) {
     self.app = app
     self.spec = spec
+    elementTimeout = spec.timing.elementTimeoutMs.msToSeconds
   }
 
   func run(_ step: Step) throws {
@@ -89,7 +102,7 @@ private final class Driver {
   private func list(_ name: String) throws -> XCUIElement {
     let testID = try listSpec(name).testID
     let element = app.descendants(matching: .any)[testID].firstMatch
-    guard element.waitForExistence(timeout: Self.elementTimeout) else {
+    guard element.waitForExistence(timeout: elementTimeout) else {
       throw E2EFailure(description: "List \(name) (testID \(testID)) is not on screen")
     }
     return element
@@ -106,7 +119,7 @@ private final class Driver {
   private func item(_ list: String, _ name: String) throws -> XCUIElement {
     let element = try self.list(list).descendants(matching: .any)[spec.rowTestIDPrefix + name]
       .firstMatch
-    guard element.waitForExistence(timeout: Self.elementTimeout) else {
+    guard element.waitForExistence(timeout: elementTimeout) else {
       throw E2EFailure(description: "Item \(name) is not on screen in list \(list)")
     }
     return element
@@ -135,6 +148,40 @@ private final class Driver {
 
   private func visibleItems(_ name: String) throws -> [String] {
     try visibleRows(name).map(\.label)
+  }
+
+  // Every list's visible rows and their frames, or "absent" for a list that
+  // isn't on screen, to compare reads by.
+  private func rowLayout() throws -> [String] {
+    try spec.lists.keys.sorted().map { name -> String in
+      let testID = try listSpec(name).testID
+      guard app.descendants(matching: .any)[testID].exists else {
+        return "\(name): absent"
+      }
+      let rows = try visibleRows(name).map { "\($0.label) \($0.frame)" }
+      return "\(name): " + rows.joined(separator: ", ")
+    }
+  }
+
+  // Waits until the rows have stopped moving (see timing in scenarios.json).
+  private func settle() throws {
+    let timing = spec.timing
+    Thread.sleep(forTimeInterval: timing.settleMinMs.msToSeconds)
+    let deadline = Date().addingTimeInterval(timing.settleTimeoutMs.msToSeconds)
+    var previous = try rowLayout()
+    while true {
+      Thread.sleep(forTimeInterval: timing.settlePollMs.msToSeconds)
+      let current = try rowLayout()
+      if current == previous {
+        return
+      }
+      if Date() > deadline {
+        throw E2EFailure(
+          description: "Rows were still moving \(timing.settleTimeoutMs.msToSeconds)s "
+            + "after the gesture")
+      }
+      previous = current
+    }
   }
 
   // MARK: Gestures
@@ -174,11 +221,11 @@ private final class Driver {
     let from = try point(drag.path[0], in: drag.list, origin: nil)
     let to = try point(drag.path[1], in: drag.list, origin: from)
     coordinate(from).press(
-      forDuration: drag.holdStartMs.map { $0 / 1000 } ?? Self.defaultHoldStart,
+      forDuration: (drag.holdStartMs ?? spec.timing.holdStartMs).msToSeconds,
       thenDragTo: coordinate(to),
       withVelocity: Self.dragVelocity,
-      thenHoldForDuration: drag.holdEndMs.map { $0 / 1000 } ?? Self.defaultHoldEnd)
-    Thread.sleep(forTimeInterval: Self.settle)
+      thenHoldForDuration: (drag.holdEndMs ?? spec.timing.holdEndMs).msToSeconds)
+    try settle()
   }
 
   // XCUITest can't read the screen while a press is down, so unlike Android
@@ -186,8 +233,8 @@ private final class Driver {
   private func hold(_ hold: Hold) throws {
     let frame = try item(hold.list, hold.item).frame
     coordinate(CGPoint(x: frame.midX, y: frame.midY))
-      .press(forDuration: hold.ms / 1000)
-    Thread.sleep(forTimeInterval: Self.settle)
+      .press(forDuration: hold.ms.msToSeconds)
+    try settle()
   }
 
   private func swipe(_ swipe: Swipe) throws {
@@ -200,20 +247,20 @@ private final class Driver {
     coordinate(from).press(
       forDuration: 0,
       thenDragTo: coordinate(to),
-      withVelocity: XCUIGestureVelocity(distance / (swipe.ms / 1000)),
+      withVelocity: XCUIGestureVelocity(distance / swipe.ms.msToSeconds),
       thenHoldForDuration: 0)
-    Thread.sleep(forTimeInterval: Self.settle)
+    try settle()
   }
 
   // Matches labels regardless of case, like the Android driver.
   private func tap(_ label: String) throws {
     let element = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
-    guard element.waitForExistence(timeout: Self.elementTimeout) else {
+    guard element.waitForExistence(timeout: elementTimeout) else {
       throw E2EFailure(description: "Nothing labeled \"\(label)\" to tap")
     }
     element.tap()
-    Thread.sleep(forTimeInterval: Self.settle)
+    try settle()
   }
 
   // MARK: Checks
@@ -251,7 +298,7 @@ private final class Driver {
   private func expectText(_ text: String) throws {
     let element = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label == %@", text)).firstMatch
-    if !element.waitForExistence(timeout: Self.elementTimeout) {
+    if !element.waitForExistence(timeout: elementTimeout) {
       throw E2EFailure(description: "No text \"\(text)\" on screen")
     }
   }

@@ -6,20 +6,20 @@
 // xcodebuild log in the output folder.
 //
 // Usage: node e2e/ios/run.mjs --app PATH/example.app [--device NAME]
-//          [--out DIR] [--only NAME[,NAME...]]
+//          [--out DIR] [--only NAME[,NAME...]] [--arch new|old]
 // Needs Xcode and xcodegen.
 
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {parseCommandLine, runAll} from '../shared/harness.mjs';
+import {parseCommandLine, runAll, spec} from '../shared/harness.mjs';
 
 const PLATFORM = 'ios';
-const EXAMPLE_BUNDLE_ID = 'org.reactjs.native.example.example';
 const DEFAULT_DEVICE = 'iPhone 16';
-const TEST_ID = 'Tests/ScenarioTests/testScenario';
+const SCENARIO_TEST = 'Tests/ScenarioTests/testScenario';
+const ARCHITECTURE_TEST = 'Tests/ScenarioTests/testArchitecture';
 // recordVideo says this on stderr once frames are being written.
 const RECORDING_STARTED = /Recording started/;
 const MAX_FAILURE_LINES = 5;
@@ -85,24 +85,28 @@ function xcodebuild(action, udid, extraArgs = [], env = process.env) {
     'xcodebuild',
     [
       action,
-      '-project', project,
-      '-scheme', 'Tests',
-      '-destination', `id=${udid}`,
-      '-derivedDataPath', derivedData,
+      '-project',
+      project,
+      '-scheme',
+      'Tests',
+      '-destination',
+      `id=${udid}`,
+      '-derivedDataPath',
+      derivedData,
       ...extraArgs,
     ],
     {encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env},
   );
 }
 
-async function startRecording(udid, file) {
+function startRecording(udid, file) {
   const child = spawn(
     'xcrun',
     ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file],
     {stdio: ['ignore', 'ignore', 'pipe']},
   );
   const exited = new Promise(resolve => child.on('exit', resolve));
-  await new Promise((resolve, reject) => {
+  const started = new Promise((resolve, reject) => {
     child.stderr.on('data', chunk => {
       if (RECORDING_STARTED.test(chunk)) {
         resolve();
@@ -110,15 +114,19 @@ async function startRecording(udid, file) {
     });
     exited.then(code => reject(new Error(`recordVideo exited (${code})`)));
   });
-  return async () => {
-    // SIGINT makes recordVideo finish the file.
-    child.kill('SIGINT');
-    await exited;
+  return {
+    started,
+    async stop() {
+      // SIGINT makes recordVideo finish the file.
+      child.kill('SIGINT');
+      await exited;
+    },
   };
 }
 
 // XCTest reports a failure as "FILE:LINE: error: -[Class test] : failed: ...".
-const XCTEST_FAILURE = /: error: -\[[^\]]+\] : (?:failed: (?:caught error: )?)?/;
+const XCTEST_FAILURE =
+  /: error: -\[[^\]]+\] : (?:failed: (?:caught error: )?)?/;
 
 // The XCTest failure lines from an xcodebuild log, for the report. Other
 // "error:" lines (e.g. about saving the result bundle) aren't the test's.
@@ -127,8 +135,31 @@ function failureSummary(log) {
     .split('\n')
     .filter(line => XCTEST_FAILURE.test(line))
     .map(line => line.split(XCTEST_FAILURE)[1]);
-  return [...new Set(lines)].slice(0, MAX_FAILURE_LINES).join('; ') ||
-    'xcodebuild failed; see the log';
+  return (
+    [...new Set(lines)].slice(0, MAX_FAILURE_LINES).join('; ') ||
+    'xcodebuild failed; see the log'
+  );
+}
+
+// Runs one XCUITest method against the installed app, with the environment
+// that ScenarioTests reads (E2E_SCENARIO, E2E_ARCH), writing xcodebuild's log
+// to logFile. Throws the XCTest failures if it fails.
+function runTest(udid, test, env, logFile) {
+  const testEnv = {...process.env};
+  for (const [key, value] of Object.entries(env)) {
+    testEnv[`TEST_RUNNER_${key}`] = value;
+  }
+  const result = xcodebuild(
+    'test-without-building',
+    udid,
+    [`-only-testing:${test}`],
+    testEnv,
+  );
+  const log = `${result.stdout}\n${result.stderr}`;
+  writeFileSync(logFile, log);
+  if (result.status !== 0) {
+    throw new Error(failureSummary(log));
+  }
 }
 
 const udid = bootSimulator(args.device);
@@ -141,36 +172,43 @@ if (build.status !== 0) {
   console.error(build.stdout, build.stderr);
   throw new Error('Building the XCUITest bundle failed');
 }
+mkdirSync(args.out, {recursive: true});
+if (args.arch) {
+  runTest(
+    udid,
+    ARCHITECTURE_TEST,
+    {E2E_ARCH: args.arch},
+    join(args.out, 'architecture.log'),
+  );
+}
 
 await runAll({
   platform: PLATFORM,
   title: 'iOS e2e',
   out: args.out,
   only: args.only,
-  async run(scenario) {
+  driver: {
     // Each scenario starts from a fresh launch, and the test relaunches the
     // app itself; terminating first just keeps the video's start clean.
-    spawnSync('xcrun', ['simctl', 'terminate', udid, EXAMPLE_BUNDLE_ID]);
-    const stopRecording = await startRecording(
-      udid,
-      join(args.out, `${scenario.name}.mp4`),
-    );
-    let result;
-    try {
-      result = xcodebuild('test-without-building', udid, [
-        `-only-testing:${TEST_ID}`,
-      ], {...process.env, TEST_RUNNER_E2E_SCENARIO: scenario.name});
-    } finally {
+    prepare() {
+      spawnSync('xcrun', ['simctl', 'terminate', udid, spec.app.iosBundleId]);
+    },
+    startRecording: name => startRecording(udid, join(args.out, `${name}.mp4`)),
+    run: scenario =>
+      runTest(
+        udid,
+        SCENARIO_TEST,
+        {E2E_SCENARIO: scenario.name},
+        join(args.out, `${scenario.name}.log`),
+      ),
+    saveFinalScreen(name) {
       run('xcrun', [
-        'simctl', 'io', udid, 'screenshot',
-        join(args.out, `${scenario.name}.png`),
+        'simctl',
+        'io',
+        udid,
+        'screenshot',
+        join(args.out, `${name}.png`),
       ]);
-      await stopRecording();
-    }
-    const log = `${result.stdout}\n${result.stderr}`;
-    writeFileSync(join(args.out, `${scenario.name}.log`), log);
-    if (result.status !== 0) {
-      throw new Error(failureSummary(log));
-    }
+    },
   },
 });

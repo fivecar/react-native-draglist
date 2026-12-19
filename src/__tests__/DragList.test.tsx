@@ -1,5 +1,11 @@
 import React from "react";
-import { FlatList, I18nManager, PanResponder, Text } from "react-native";
+import {
+  FlatList,
+  I18nManager,
+  PanResponder,
+  StyleSheet,
+  Text,
+} from "react-native";
 import TestRenderer, { act, ReactTestRenderer } from "react-test-renderer";
 import DragList, { DragListRenderItemInfo } from "../index";
 
@@ -483,7 +489,7 @@ describe("mid-drag data changes", () => {
 });
 
 describe("atomic transform resets (bug: drop flashes at old position)", () => {
-  function cellTransforms(harness: Harness): Array<{ [k: string]: any }> {
+  function cellTransforms(harness: Harness): Array<unknown> {
     const cells = harness.renderer.root.findAll(
       node =>
         typeof node.type === "function" &&
@@ -491,8 +497,8 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
     );
     // Inspect the composite Animated.View's props (NOT the host view): the
     // host receives resolved numbers either way, but the composite props show
-    // whether the transform is a live Animated node or a plain number. Only a
-    // plain number is applied atomically with the layout commit.
+    // whether the transform is a live Animated node or a plain value. Only a
+    // plain (non-Animated) value is applied atomically with the layout commit.
     return cells.map(cell => {
       const animatedView = cell.findAll(
         (node: any) =>
@@ -505,18 +511,22 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
         .flat(Infinity)
         .filter(Boolean)
         .reduce((acc: any, s: any) => ({ ...acc, ...s }), {});
-      return flat.transform?.[0] ?? {};
+      return flat.transform;
     });
   }
 
-  it("renders idle cells with a static zero transform (no Animated node)", () => {
+  // Idle cells render an empty transform rather than a zero translate: it's
+  // the identity too, but never equals a mid-drag transform, so React always
+  // sends it when a cell goes idle and overrides any offset Animated wrote
+  // with setNativeProps since the cell's last render.
+  it("renders idle cells with a static empty transform (no Animated node)", () => {
     const harness = renderDragList({});
     for (const transform of cellTransforms(harness)) {
-      expect(transform).toEqual({ translateY: 0 });
+      expect(transform).toEqual([]);
     }
   });
 
-  it("renders every cell with a static zero transform in the commit that applies reordered data", async () => {
+  it("renders every cell with a static empty transform in the commit that applies reordered data", async () => {
     const harness = renderDragList({ onReordered: () => {} });
     await startGrantedDrag(harness);
     await act(async () => {
@@ -534,8 +544,52 @@ describe("atomic transform resets (bug: drop flashes at old position)", () => {
     harness.update(["beta", "alpha", "gamma"]);
 
     for (const transform of cellTransforms(harness)) {
-      expect(transform).toEqual({ translateY: 0 });
+      expect(transform).toEqual([]);
     }
+  });
+
+  // What actually reaches each cell's native view: the host View's resolved
+  // transform. Animated may have moved a view with setNativeProps since its
+  // last render, which only a prop React sees as changed overrides, so the
+  // drop commit must send every cell a transform unequal to any it rendered
+  // mid-drag, including a mid-drag render at offset 0.
+  function hostTransforms(harness: Harness): Array<unknown> {
+    const cells = harness.renderer.root.findAll(
+      node =>
+        typeof node.type === "function" &&
+        node.type.name === "CellRendererComponent"
+    );
+    return cells.map(cell => {
+      const hostView = cell.find(
+        (node: any) => typeof node.type === "string" && node.props.style
+      );
+      return StyleSheet.flatten(hostView.props.style).transform;
+    });
+  }
+
+  it("sends every cell a transform in the drop commit that differs from its mid-drag render at offset 0", async () => {
+    const harness = renderDragList({ onReordered: () => {} });
+    await startGrantedDrag(harness);
+    const midDrag = hostTransforms(harness);
+    await act(async () => {
+      harness.config.onPanResponderMove?.(
+        {} as any,
+        { x0: 0, y0: ITEM_EXTENT / 2, dx: 0, dy: 120 } as any
+      );
+    });
+    await act(async () => {
+      harness.config.onPanResponderRelease?.(
+        {} as any,
+        { x0: 0, y0: ITEM_EXTENT / 2, dx: 0, dy: 120 } as any
+      );
+    });
+    harness.update(["beta", "alpha", "gamma"]);
+
+    const dropped = hostTransforms(harness);
+    expect(dropped).toHaveLength(midDrag.length);
+    dropped.forEach((transform, i) => {
+      expect(transform).not.toEqual(midDrag[i]);
+    });
   });
 
   it("tears down the drag via the grace fallback when the parent never echoes new data after onReordered", async () => {

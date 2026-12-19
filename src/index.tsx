@@ -339,8 +339,10 @@ function DragListImpl<T>(
   // is NOT restored when nodes detach on Fabric. That overlay is what caused
   // years of drop glitches: items flashing at their old position (#76, #107,
   // #114), items turning invisible after a drag (#81, #95), and setValue
-  // silently not applying (#53). With JS-driven values, what we render is a
-  // pure function of JS state and commits atomically with layout changes.
+  // silently not applying (#53). JS-driven values still move views between
+  // renders with setNativeProps, which sticks until React sends that prop
+  // again, so what idle cells render must always differ from what they render
+  // mid-drag: see IDLE_TRANSFORM.
   const pan = useRef(new Animated.Value(0)).current;
   const setPan = useCallback(
     (value: number) => {
@@ -1076,6 +1078,22 @@ const REORDER_RESET_GRACE_MILLIS = 1500;
 const ANIM_VALUE_ZERO = new Animated.Value(0);
 const ANIM_VALUE_ONE = new Animated.Value(1);
 const ANIM_VALUE_NINER = new Animated.Value(999);
+// The transform every idle cell renders. It must differ from anything a cell
+// renders mid-drag (always a single translate), not just be equivalent to it.
+//
+// React only sends a view the props that changed since its last render, and
+// JS-driven Animated values move views between renders with setNativeProps,
+// which sticks (Fabric even re-applies it on top of every later commit) until
+// React sends that prop again. A cell whose last render was at translate 0
+// would otherwise commit "translate 0" as no change at all, and keep whatever
+// offset its last animation frame wrote: rows left gapped or overlapping, and
+// the dropped item off-screen, until they remount. On the old architecture
+// that's every cell that moved, since Animated never re-renders them
+// mid-drag; on Fabric, whose Animated re-renders 48 ms after a value settles,
+// it's cells still sliding when the drop lands. An empty transform is the
+// identity too, but never equals a mid-drag transform, so going idle always
+// resets it.
+const IDLE_TRANSFORM: ViewStyle["transform"] = [];
 
 type CellRendererProps<T> = {
   item: T;
@@ -1098,12 +1116,12 @@ function CellRendererComponent<T>(props: CellRendererProps<T>) {
   // for Animated.View's elevation and zIndex. I (fivecar) don't understand why.
   // If you use raw numbers, the elevation and zIndex don't have an effect.
   // Transforms are only backed by Animated values while a drag is in
-  // progress. When idle, every cell renders a static zero transform, so the
-  // React commit that applies reordered data carries transform 0 atomically
-  // with the new layout. This is what prevents dropped items from flashing at
+  // progress. When idle, every cell renders IDLE_TRANSFORM, so the React
+  // commit that applies reordered data resets the transform atomically with
+  // the new layout. This is what prevents dropped items from flashing at
   // their old position: async native-animated resets can never race the
   // commit, because nodes only attach at value 0 and detach in a commit that
-  // already specifies 0.
+  // resets the transform itself.
   const style = useMemo(() => {
     return [
       props.style,
@@ -1129,7 +1147,7 @@ function CellRendererComponent<T>(props: CellRendererProps<T>) {
             // static-commit guarantee is unaffected.
             elevation: ANIM_VALUE_ZERO,
             zIndex: ANIM_VALUE_ZERO,
-            transform: [horizontal ? { translateX: 0 } : { translateY: 0 }],
+            transform: IDLE_TRANSFORM,
           },
     ];
   }, [props.style, isActive, !!activeData, horizontal, pan, anim]);

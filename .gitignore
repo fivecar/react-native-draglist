@@ -105,3 +105,6 @@ dist
 
 node_modules/
 lib/
+
+# Device test recordings and screenshots (e2e/*/run)
+e2e/artifacts/

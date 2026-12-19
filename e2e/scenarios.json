@@ -1,0 +1,113 @@
+{
+  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. expectOrder checks that the items visible in a vertical list contain run, in that order and adjacent. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "lists": {
+    "basic": { "testID": "basic-list", "horizontal": false },
+    "scroll": { "testID": "scroll-list", "horizontal": false },
+    "horizontal": { "testID": "horizontal-list", "horizontal": true }
+  },
+  "scenarios": [
+    {
+      "name": "short-list-drag",
+      "case": "Dragging items in the short list",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old"] } },
+        { "expectOrder": { "list": "basic", "run": ["darkness", "my", "old", "hello", "friend"] } },
+        { "drag": { "list": "basic", "path": ["friend", "darkness"] } },
+        { "expectOrder": { "list": "basic", "run": ["friend", "darkness", "my", "old", "hello"] } }
+      ]
+    },
+    {
+      "name": "return-to-start",
+      "case": "Beginning to drag an item, but then placing it back where you started",
+      "platforms": ["android"],
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old", "hello"] } },
+        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "release-in-own-slot",
+      "case": "Beginning to drag an item, but then placing it back where you started",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["my", { "item": "my", "alongDp": 8 }] } },
+        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "long-press-no-drag",
+      "case": "Pressing without moving must not shift any row (#115)",
+      "steps": [
+        { "hold": { "list": "basic", "item": "my", "ms": 1500 } },
+        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "press-after-reorder",
+      "case": "A press right after a reorder must not inherit the last drag's offset (#115)",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old"] } },
+        { "hold": { "list": "basic", "item": "hello", "ms": 1500 } },
+        { "expectOrder": { "list": "basic", "run": ["darkness", "my", "old", "hello", "friend"] } }
+      ]
+    },
+    {
+      "name": "scroll-list-drag",
+      "case": "Dragging items in the long, scrolling list",
+      "steps": [
+        { "drag": { "list": "scroll", "path": ["darkness8", "friend8"] } },
+        { "expectOrder": { "list": "scroll", "run": ["hello8", "my8", "old8", "friend8", "darkness8", "hello6"] } }
+      ]
+    },
+    {
+      "name": "auto-scroll-down",
+      "case": "Dragging beyond the scrolling list's bottom extent",
+      "steps": [
+        { "drag": { "list": "scroll", "path": ["my8", { "list": "scroll", "edge": "end", "beyondDp": 24 }], "holdEndMs": 5000 } },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "friend9", "my8"] } }
+      ]
+    },
+    {
+      "name": "auto-scroll-up",
+      "case": "Dragging beyond the scrolling list's top extent",
+      "steps": [
+        { "scrollToEnd": { "list": "scroll" } },
+        { "drag": { "list": "scroll", "path": ["old9", { "list": "scroll", "edge": "start", "beyondDp": 24 }], "holdEndMs": 5000 } },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "hello8", "darkness8"] } }
+      ]
+    },
+    {
+      "name": "scroll-to-top",
+      "case": "Tapping \"Scroll to Top\" (forwardRef)",
+      "steps": [
+        { "scrollToEnd": { "list": "scroll" } },
+        { "tap": "Scroll to Top" },
+        { "expectOrder": { "list": "scroll", "run": ["hello8", "darkness8", "my8"] } }
+      ]
+    },
+    {
+      "name": "horizontal-drag",
+      "case": "Dragging in the horizontal list",
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h0", "h3"] } },
+        { "expectText": "h1 h2 h3 h0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19" }
+      ]
+    },
+    {
+      "name": "horizontal-auto-scroll",
+      "case": "Dragging beyond the horizontal list's end",
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h1", { "list": "horizontal", "edge": "end", "beyondDp": 8 }], "holdEndMs": 5000 } },
+        { "expectText": "h0 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h1" }
+      ]
+    },
+    {
+      "name": "rtl-horizontal-drag",
+      "case": "Dragging in the horizontal list under RTL",
+      "rtl": true,
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h0", "h3"] } },
+        { "expectText": "h1 h2 h3 h0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19" }
+      ]
+    }
+  ]
+}

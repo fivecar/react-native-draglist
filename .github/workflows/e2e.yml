@@ -1,0 +1,103 @@
+# Runs e2e/scenarios.json (CONTRIBUTING.md's manual test cases) against the
+# example app's release build on an Android emulator. Each scenario's screen
+# recording and final screenshot are uploaded as artifacts.
+name: E2E
+
+on:
+  pull_request:
+    paths:
+      - src/**
+      - example/**
+      - e2e/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/e2e.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  JAVA_VERSION: 17
+  ANDROID_API_LEVEL: 34
+  ANDROID_APK: example/android/app/build/outputs/apk/release/app-release.apk
+
+jobs:
+  android:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      # The APK only depends on the library and the example app, so changes to
+      # the driver or scenarios reuse it instead of a long Gradle build.
+      - name: Restore example APK
+        id: apk
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ANDROID_APK }}
+          key: android-apk-${{ hashFiles('src/**', 'package-lock.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/android/**') }}
+
+      - name: Install dependencies
+        if: steps.apk.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npm ci --prefix example
+
+      - name: Setup Java
+        if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Gradle
+        if: steps.apk.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build example APK
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: example/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run scenarios
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r ${{ env.ANDROID_APK }}
+            node e2e/android/run.mjs --out e2e/artifacts/android
+
+      - name: Upload recordings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-android
+          path: e2e/artifacts/android
+          if-no-files-found: ignore

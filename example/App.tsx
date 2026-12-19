@@ -125,6 +125,7 @@ export default function DraggableLyrics() {
         </View>
         <Text style={styles.header}>Basic List</Text>
         <DragList
+          testID="basic-list"
           data={data}
           keyExtractor={keyExtractor}
           onReordered={onReordered}
@@ -134,6 +135,7 @@ export default function DraggableLyrics() {
         <DragList
           style={styles.scrolledList}
           ref={listRef} // Verify that using the ref works
+          testID="scroll-list"
           data={scrollData}
           keyExtractor={keyExtractor}
           onReordered={onScrollReordered}
@@ -147,6 +149,7 @@ export default function DraggableLyrics() {
         />
         <Text style={styles.header}>Horizontal List</Text>
         <DragList
+          testID="horizontal-list"
           data={horzData}
           horizontal
           keyExtractor={keyExtractor}

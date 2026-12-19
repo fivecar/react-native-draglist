@@ -42,8 +42,6 @@ const STEADY_TOLERANCE_PX = 2;
 // Neighboring rows' edges may be this far apart or overlap this much (row
 // borders round to whole pixels) and still count as tiled.
 const TILE_TOLERANCE_PX = 2;
-// A flick's duration from touch down to lift, about a quick scroll's.
-const SWIPE_MS = 150;
 const RECORD_BIT_RATE = '4000000';
 // No adb call should take this long; one that does has hung (e.g. uiautomator
 // waiting forever for the app to go idle), so fail the scenario instead.
@@ -342,11 +340,11 @@ async function hold({list, item, ms}) {
   await sleep(SETTLE_MS);
 }
 
-async function swipe({list, path}) {
+async function swipe({list, path, ms}) {
   const screen = await Screen.read();
   const from = resolvePoint(screen, list, path[0]);
   const to = resolvePoint(screen, list, path[1], from);
-  shell(`input swipe ${from.x} ${from.y} ${to.x} ${to.y} ${SWIPE_MS}`);
+  shell(`input swipe ${from.x} ${from.y} ${to.x} ${to.y} ${ms}`);
   await sleep(SETTLE_MS);
 }
 

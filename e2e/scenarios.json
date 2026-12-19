@@ -1,5 +1,5 @@
 {
-  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. A swipe is a quick flick from its first waypoint to its second, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
   "rowTestIDPrefix": "row-",
   "lists": {
     "basic": { "testID": "basic-list", "horizontal": false },
@@ -78,9 +78,9 @@
     },
     {
       "name": "flick-on-rows",
-      "case": "Flicking the scrolling list with the finger on a row, as when scrolling, must leave every row in its slot",
+      "case": "Swiping the scrolling list with the finger on a row, as when scrolling, must leave every row in its slot",
       "steps": [
-        { "swipe": { "list": "scroll", "path": ["old6", "darkness8"] } }
+        { "swipe": { "list": "scroll", "path": ["old6", "darkness8"], "ms": 250 } }
       ]
     },
     {

@@ -73,6 +73,7 @@ struct Hold: Decodable {
 struct Swipe: Decodable {
   let list: String
   let path: [Waypoint]
+  let ms: Double
 }
 
 struct ExpectOrder: Decodable {

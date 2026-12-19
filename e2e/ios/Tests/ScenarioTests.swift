@@ -58,8 +58,6 @@ private final class Driver {
   // After the last move, before lifting.
   private static let defaultHoldEnd: TimeInterval = 0.3
   private static let dragVelocity: XCUIGestureVelocity = 400
-  // A flick, about a quick scroll's speed.
-  private static let swipeVelocity: XCUIGestureVelocity = .fast
   // Neighboring rows' edges may be this far apart or overlap this much (row
   // borders round to whole points) and still count as tiled.
   private static let tileTolerance: CGFloat = 1
@@ -198,10 +196,11 @@ private final class Driver {
     }
     let from = try point(swipe.path[0], in: swipe.list, origin: nil)
     let to = try point(swipe.path[1], in: swipe.list, origin: from)
+    let distance = hypot(to.x - from.x, to.y - from.y)
     coordinate(from).press(
       forDuration: 0,
       thenDragTo: coordinate(to),
-      withVelocity: Self.swipeVelocity,
+      withVelocity: XCUIGestureVelocity(distance / (swipe.ms / 1000)),
       thenHoldForDuration: 0)
     Thread.sleep(forTimeInterval: Self.settle)
   }

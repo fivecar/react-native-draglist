@@ -37,7 +37,7 @@ When testing in the example app, please consider at least the following:
 - Beginning to drag an item, but then placing it back where you started.
 - Dragging items in the long, scrolling list.
 - Dragging items in the scrolling list beyond its bottom or top extent to test auto-scrolling.
-- Flicking the scrolling list with your finger on a row, as when scrolling, and checking that every
+- Swiping the scrolling list with your finger on a row, as when scrolling, and checking that every
   row is left in its slot.
 - Tapping "Scroll to End" and "Scroll to Top" to make sure forwardRefs aren't broken.
 - Dragging in the horizontal list.

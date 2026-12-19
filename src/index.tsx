@@ -1085,10 +1085,12 @@ const ANIM_VALUE_NINER = new Animated.Value(999);
 // JS-driven Animated values move views between renders with setNativeProps,
 // which sticks (Fabric even re-applies it on top of every later commit) until
 // React sends that prop again. A cell whose last render was at translate 0
-// (e.g. one that had only just started sliding when a fast flick dropped)
 // would otherwise commit "translate 0" as no change at all, and keep whatever
 // offset its last animation frame wrote: rows left gapped or overlapping, and
-// the dropped item off-screen, until they remount. An empty transform is the
+// the dropped item off-screen, until they remount. On the old architecture
+// that's every cell that moved, since Animated never re-renders them
+// mid-drag; on Fabric, whose Animated re-renders 48 ms after a value settles,
+// it's cells still sliding when the drop lands. An empty transform is the
 // identity too, but never equals a mid-drag transform, so going idle always
 // resets it.
 const IDLE_TRANSFORM: ViewStyle["transform"] = [];

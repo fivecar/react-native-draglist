@@ -72,6 +72,17 @@ export function architectureText(arch) {
   return spec.app.architectureTextPrefix + arch;
 }
 
+// Whether a step pauses (holdMs) anywhere but at an interior waypoint of a
+// drag. The drag's own holdStartMs and holdEndMs cover its ends, and other
+// steps don't pause mid-path.
+function holdsAtEnds(step) {
+  const path = step.drag?.path ?? step.swipe?.path ?? [];
+  const interior = step.drag ? path.slice(1, -1) : [];
+  return path.some(
+    waypoint => waypoint.holdMs !== undefined && !interior.includes(waypoint),
+  );
+}
+
 export function scenariosFor(platform, only) {
   const names = only?.split(',');
   const unknown = names?.filter(
@@ -90,6 +101,12 @@ export function scenariosFor(platform, only) {
         throw new Error(
           `Scenario ${name} has a step that isn't exactly one of ` +
             `${STEP_KINDS.join(', ')}: ${JSON.stringify(step)}`,
+        );
+      }
+      if (holdsAtEnds(step)) {
+        throw new Error(
+          `Scenario ${name} has holdMs on a waypoint that isn't inside a ` +
+            `drag's path (use holdStartMs or holdEndMs): ${JSON.stringify(step)}`,
         );
       }
     }

@@ -165,9 +165,9 @@ private final class Driver {
   }
 
   // Waits until the rows have stopped moving (see timing in scenarios.json).
-  private func settle(minMs: Double? = nil) throws {
+  private func settle() throws {
     let timing = spec.timing
-    Thread.sleep(forTimeInterval: (minMs ?? timing.settleMinMs).msToSeconds)
+    Thread.sleep(forTimeInterval: timing.settleMinMs.msToSeconds)
     let deadline = Date().addingTimeInterval(timing.settleTimeoutMs.msToSeconds)
     var previous = try rowLayout()
     while true {
@@ -226,7 +226,7 @@ private final class Driver {
       thenDragTo: coordinate(to),
       withVelocity: Self.dragVelocity,
       thenHoldForDuration: (drag.holdEndMs ?? spec.timing.holdEndMs).msToSeconds)
-    try settle(minMs: drag.settleMinMs)
+    try settle()
   }
 
   // XCUITest can't read the screen while a press is down, so unlike Android

@@ -284,8 +284,8 @@ function rowLayout(screen) {
 }
 
 // Waits until the rows have stopped moving (see timing in scenarios.json).
-async function settle() {
-  await sleep(timing.settleMinMs);
+async function settle(minMs = timing.settleMinMs) {
+  await sleep(minMs);
   const deadline = Date.now() + timing.settleTimeoutMs;
   let previous = rowLayout(await Screen.read());
   for (;;) {
@@ -355,7 +355,7 @@ function movesBetween(a, b) {
 
 // The whole gesture runs as one shell command, so adb's per-call latency
 // can't stall the pointer mid-drag.
-async function drag({list, path, holdStartMs, holdEndMs}) {
+async function drag({list, path, holdStartMs, holdEndMs, settleMinMs}) {
   const screen = await Screen.read();
   const origin = resolvePoint(screen, list, path[0]);
   const points = path.map(waypoint =>
@@ -371,13 +371,16 @@ async function drag({list, path, holdStartMs, holdEndMs}) {
   ];
   for (let i = 1; i < points.length; i++) {
     commands.push(...movesBetween(points[i - 1], points[i]));
+    if (path[i].holdMs) {
+      commands.push(pause(path[i].holdMs));
+    }
   }
   commands.push(
     pause(holdEndMs ?? timing.holdEndMs),
     motion('UP', points[points.length - 1]),
   );
   shell(commands.join('; '));
-  await settle();
+  await settle(settleMinMs);
 }
 
 // Presses an item without moving and checks mid-press that no row in its list

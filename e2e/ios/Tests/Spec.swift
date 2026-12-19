@@ -86,6 +86,7 @@ struct Drag: Decodable {
   let path: [Waypoint]
   let holdStartMs: Double?
   let holdEndMs: Double?
+  let settleMinMs: Double?
 }
 
 struct Hold: Decodable {

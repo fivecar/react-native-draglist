@@ -1,5 +1,5 @@
 {
-  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. A hold presses an item without moving for ms; Android also checks mid-press that no row in its list moved, while iOS (XCUITest can't read the screen during a press) only checks what it leaves behind. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list on screen (start is the top or left; a negative beyondDp is inside the list). Android drags may have more than two waypoints, and pause holdMs at one. A drag's settleMinMs overrides timing.settleMinMs, so the next step can start sooner. A hold presses an item without moving for ms; Android also checks mid-press that no row in its list moved, while iOS (XCUITest can't read the screen during a press) only checks what it leaves behind. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
   "app": {
     "$comment": "The example app as both drivers find it. readyText shows once its JS has rendered; it shows rtlText under RTL, and architectureTextPrefix plus \"new\" or \"old\" for the React Native architecture it runs on.",
     "androidPackage": "com.example",
@@ -70,6 +70,32 @@
       ]
     },
     {
+      "name": "re-drag-same-item",
+      "case": "Dragging the item that was just dropped again (#81, #95)",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old"] } },
+        { "drag": { "list": "basic", "path": ["hello", "my"] } },
+        { "expectOrder": { "list": "basic", "run": ["darkness", "hello", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "back-to-back-drags",
+      "case": "Starting a drag right after the last drop, before its reset grace period ends (#35, #119)",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old"], "settleMinMs": 0 } },
+        { "drag": { "list": "basic", "path": ["friend", "darkness"] } },
+        { "expectOrder": { "list": "basic", "run": ["friend", "darkness", "my", "old", "hello"] } }
+      ]
+    },
+    {
+      "name": "drop-past-end",
+      "case": "Dragging an item past the end of a list that doesn't scroll (#52)",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", { "list": "basic", "edge": "end", "beyondDp": 24 }] } },
+        { "expectOrder": { "list": "basic", "run": ["darkness", "my", "old", "friend", "hello"] } }
+      ]
+    },
+    {
       "name": "scroll-list-drag",
       "case": "Dragging items in the long, scrolling list",
       "steps": [
@@ -92,6 +118,20 @@
         { "tap": "Scroll to End" },
         { "drag": { "list": "scroll", "path": ["old9", { "list": "scroll", "edge": "start", "beyondDp": 24 }], "holdEndMs": 5000 } },
         { "expectOrder": { "list": "scroll", "run": ["old9", "hello8", "darkness8"] } }
+      ]
+    },
+    {
+      "name": "auto-scroll-dip",
+      "case": "Auto-scrolling past the end, coming back inside, then past the end again must scroll again (#123)",
+      "platforms": ["android"],
+      "steps": [
+        { "drag": { "list": "scroll", "path": [
+          "my8",
+          { "list": "scroll", "edge": "end", "beyondDp": 24, "holdMs": 1000 },
+          { "list": "scroll", "edge": "end", "beyondDp": -48, "holdMs": 1000 },
+          { "list": "scroll", "edge": "end", "beyondDp": 24 }
+        ], "holdEndMs": 5000 } },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "friend9", "my8"] } }
       ]
     },
     {
@@ -134,6 +174,15 @@
       "steps": [
         { "drag": { "list": "horizontal", "path": ["h0", "h3"] } },
         { "expectText": "h1 h2 h3 h0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19" }
+      ]
+    },
+    {
+      "name": "rtl-horizontal-auto-scroll",
+      "case": "Dragging beyond the horizontal list's logical end under RTL, which is its left edge on screen (#122)",
+      "rtl": true,
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h1", { "list": "horizontal", "edge": "start", "beyondDp": 8 }], "holdEndMs": 5000 } },
+        { "expectText": "h0 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h1" }
       ]
     }
   ]

@@ -43,16 +43,37 @@ function run(command, argv, options = {}) {
   });
 }
 
-// The newest available simulator with that name, booted.
+// Runtime ids look like com.apple.CoreSimulator.SimRuntime.iOS-18-5.
+const IOS_RUNTIME = /\.iOS-(\d+)-(\d+)$/;
+
+function compareVersions(a, b) {
+  return a[0] - b[0] || a[1] - b[1];
+}
+
+// The simulator with that name on the newest iOS runtime that the selected
+// Xcode can test against (runners carry newer runtimes than its SDK), booted.
 function bootSimulator(name) {
+  const sdk = run('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-version'])
+    .trim()
+    .split('.')
+    .map(Number);
   const {devices} = JSON.parse(
     run('xcrun', ['simctl', 'list', 'devices', 'available', '--json']),
   );
   const runtimes = Object.keys(devices)
-    .filter(runtime => devices[runtime].some(d => d.name === name))
-    .sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+    .map(id => ({id, version: IOS_RUNTIME.exec(id)?.slice(1).map(Number)}))
+    .filter(
+      ({id, version}) =>
+        version &&
+        compareVersions(version, sdk) <= 0 &&
+        devices[id].some(d => d.name === name),
+    )
+    .sort((a, b) => compareVersions(a.version, b.version))
+    .map(({id}) => id);
   if (!runtimes.length) {
-    throw new Error(`No available simulator named ${name}`);
+    throw new Error(
+      `No available ${name} simulator on iOS ${sdk.join('.')} or older`,
+    );
   }
   const {udid} = devices[runtimes.at(-1)].find(d => d.name === name);
   run('xcrun', ['simctl', 'bootstatus', udid, '-b'], {stdio: 'inherit'});

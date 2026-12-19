@@ -111,8 +111,8 @@ jobs:
     timeout-minutes: 90
     env:
       RUBY_VERSION: '3.3'
-      # React Native 0.76.3 doesn't build with Xcode 16.3's newer clang.
-      DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
+      # The newest Xcode 16 on macos-15 that ships a matching simulator runtime.
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_DEVICE: iPhone 16
       IOS_DERIVED_DATA: example/ios/build
       IOS_APP: example/ios/build/Build/Products/Release-iphonesimulator/example.app

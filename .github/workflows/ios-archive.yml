@@ -1,0 +1,102 @@
+# Archives the example app for iOS devices, unsigned, on each React Native
+# architecture, and uploads each archive as an artifact
+# (ios-example-archive-<arch>, a .tar.gz of example.xcarchive).
+#
+# These archives are how a change gets tried on real iPhones before it merges:
+# the maintainers' TestFlight workflow downloads the archive for a pull
+# request's (or branch's) exact head commit, then signs and uploads it. It
+# never builds or runs this repo's code itself, and this workflow needs no
+# secrets. For a pull request from a fork, a maintainer approves its workflow
+# run first, as with any of this repo's checks.
+name: iOS archive
+
+on:
+  pull_request:
+    paths:
+      - src/**
+      - example/**
+      - package.json
+      - package-lock.json
+      - .github/actions/ios-example-deps/**
+      - .github/workflows/ios-archive.yml
+  push:
+    branches:
+      - main
+    paths:
+      - src/**
+      - example/**
+      - package.json
+      - package-lock.json
+      - .github/actions/ios-example-deps/**
+      - .github/workflows/ios-archive.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-archive-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  # App Store Connect only accepts builds made with the iOS 26 SDK or newer.
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+  ARCHIVE_DIR: example/ios/build
+  # Long enough to ship a pull request's build days after its last push.
+  ARTIFACT_RETENTION_DAYS: 30
+
+jobs:
+  archive:
+    name: iOS archive (${{ matrix.arch }} arch)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [new, old]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/ios-example-deps
+        with:
+          arch: ${{ matrix.arch }}
+
+      # Signing, the bundle ID and the build number are left to whoever ships
+      # the archive.
+      - name: Archive example app
+        run: >
+          xcodebuild archive
+          -workspace example/ios/example.xcworkspace
+          -scheme example
+          -configuration Release
+          -destination 'generic/platform=iOS'
+          -archivePath ${{ env.ARCHIVE_DIR }}/example.xcarchive
+          CODE_SIGNING_ALLOWED=NO
+
+      # Artifacts drop file modes, and the app's executable needs its own, so
+      # the archive goes up as a tarball.
+      - name: Pack archive
+        working-directory: ${{ env.ARCHIVE_DIR }}
+        run: tar -czf example.xcarchive.tar.gz example.xcarchive
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-example-archive-${{ matrix.arch }}
+          path: ${{ env.ARCHIVE_DIR }}/example.xcarchive.tar.gz
+          if-no-files-found: error
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}

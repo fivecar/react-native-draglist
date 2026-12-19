@@ -1,0 +1,200 @@
+# Runs e2e/scenarios.json (CONTRIBUTING.md's manual test cases) against the
+# example app's release build on an Android emulator and an iOS simulator,
+# each on React Native's new and old architectures, which the library supports
+# and where JS-driven Animated syncs with React differently (#129).
+# Each scenario's screen recording and final screenshot are uploaded as
+# artifacts.
+name: E2E
+
+on:
+  pull_request:
+    paths:
+      - src/**
+      - example/**
+      - e2e/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/e2e.yml
+      - .github/actions/ios-example-deps/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  # Part of the built-app cache keys below. Bump it when a build step changes
+  # in a way the hashed files don't show (e.g. a Gradle or xcodebuild flag).
+  E2E_BUILD_CACHE_VERSION: 1
+  # Recordings are for reviewing a PR's run, not for keeping.
+  ARTIFACT_RETENTION_DAYS: 14
+
+jobs:
+  android:
+    name: Android emulator (${{ matrix.arch }} arch)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [new, old]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JAVA_VERSION: 17
+      ANDROID_API_LEVEL: 34
+      ANDROID_APK: example/android/app/build/outputs/apk/release/app-release.apk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      # The APK only depends on the library and the example app, so changes to
+      # the driver or scenarios reuse it instead of a long Gradle build.
+      - name: Restore example APK
+        id: apk
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ANDROID_APK }}
+          key: android-apk-v${{ env.E2E_BUILD_CACHE_VERSION }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/android/**') }}
+
+      - name: Install dependencies
+        if: steps.apk.outputs.cache-hit != 'true'
+        run: |
+          npm ci
+          npm ci --prefix example
+
+      - name: Setup Java
+        if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Gradle
+        if: steps.apk.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build example APK
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: example/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 -PnewArchEnabled=${{ matrix.arch == 'new' }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run scenarios
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          # The freshly booted emulator's launcher can stop responding while
+          # the app starts, and its ANR dialog then covers the app. A test
+          # device hides error dialogs: Android kills a hung app instead of
+          # asking, and the launcher, being home, comes straight back. An ANR
+          # or crash in the example app still kills it, so the scenario fails,
+          # and its saved logcat shows "ANR in" or "FATAL EXCEPTION".
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb install -r ${{ env.ANDROID_APK }}
+            node e2e/android/run.mjs --arch ${{ matrix.arch }} --out e2e/artifacts/android
+
+      - name: Upload recordings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-android-${{ matrix.arch }}
+          path: e2e/artifacts/android
+          if-no-files-found: ignore
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}
+
+  ios:
+    name: iOS simulator (${{ matrix.arch }} arch)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [new, old]
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      # The newest Xcode 16 on macos-15 that ships a matching simulator runtime.
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_DEVICE: iPhone 16
+      IOS_DERIVED_DATA: example/ios/build
+      IOS_APP: example/ios/build/Build/Products/Release-iphonesimulator/example.app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example/package-lock.json
+
+      # As with the APK, driver or scenario changes reuse the built app.
+      - name: Restore example app
+        id: app
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.IOS_APP }}
+          key: ios-app-v${{ env.E2E_BUILD_CACHE_VERSION }}-${{ matrix.arch }}-${{ hashFiles('src/**', 'package.json', 'package-lock.json', 'tsconfig*.json', 'example/*.tsx', 'example/*.js', 'example/*.json', 'example/Gemfile.lock', 'example/ios/**', '.github/actions/ios-example-deps/**') }}
+
+      - name: Install dependencies
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: ./.github/actions/ios-example-deps
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Build example app
+        if: steps.app.outputs.cache-hit != 'true'
+        run: >
+          xcodebuild build
+          -workspace example/ios/example.xcworkspace
+          -scheme example
+          -configuration Release
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath ${{ env.IOS_DERIVED_DATA }}
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run scenarios
+        timeout-minutes: 30
+        run: >
+          node e2e/ios/run.mjs
+          --app ${{ env.IOS_APP }}
+          --device '${{ env.IOS_DEVICE }}'
+          --arch ${{ matrix.arch }}
+          --out e2e/artifacts/ios
+
+      - name: Upload recordings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-ios-${{ matrix.arch }}
+          path: e2e/artifacts/ios
+          if-no-files-found: ignore
+          retention-days: ${{ env.ARTIFACT_RETENTION_DAYS }}

@@ -1,0 +1,140 @@
+{
+  "$comment": "Device scenarios for the example app, shared by e2e/android and e2e/ios. Each scenario starts from a fresh launch. A row is the view whose testID is rowTestIDPrefix plus its item, as in the example app. Waypoints are an item's center (measured when the gesture starts), that center nudged alongDp along the list's axis, or a point beyondDp past one edge of a list. A hold presses an item without moving for ms; Android also checks mid-press that no row in its list moved, while iOS (XCUITest can't read the screen during a press) only checks what it leaves behind. A swipe goes from its first waypoint to its second in ms, with no hold, the way a user scrolls. expectOrder checks that the items visible in a list contain run, in that order and adjacent. After its steps, every scenario also checks that each list's visible rows tile, with no gap or overlap between neighbors, so a row left displaced by a stale transform fails it. CONTRIBUTING.md's manual cases are noted per scenario.",
+  "app": {
+    "$comment": "The example app as both drivers find it. readyText shows once its JS has rendered; it shows rtlText under RTL, and architectureTextPrefix plus \"new\" or \"old\" for the React Native architecture it runs on.",
+    "androidPackage": "com.example",
+    "iosBundleId": "org.reactjs.native.example.example",
+    "readyText": "Basic List",
+    "rtlText": "Direction: RTL",
+    "architectureTextPrefix": "Arch: "
+  },
+  "timing": {
+    "$comment": "Shared by both drivers. A drag holds holdStartMs before its first move (so the row's onPressIn has started the drag) and holdEndMs after its last, unless the step says otherwise. After each gesture or tap, the drivers wait settleMinMs (longer than the library's REORDER_RESET_GRACE_MILLIS, so a drop's fallback reset has happened), then read every list's rows every settlePollMs until two reads match, and fail if they're still moving settleTimeoutMs later.",
+    "launchTimeoutMs": 60000,
+    "elementTimeoutMs": 5000,
+    "holdStartMs": 400,
+    "holdEndMs": 300,
+    "settleMinMs": 2000,
+    "settlePollMs": 300,
+    "settleTimeoutMs": 10000
+  },
+  "rowTestIDPrefix": "row-",
+  "lists": {
+    "basic": { "testID": "basic-list", "horizontal": false },
+    "scroll": { "testID": "scroll-list", "horizontal": false },
+    "horizontal": { "testID": "horizontal-list", "horizontal": true }
+  },
+  "scenarios": [
+    {
+      "name": "short-list-drag",
+      "case": "Dragging items in the short list",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old"] } },
+        { "expectOrder": { "list": "basic", "run": ["darkness", "my", "old", "hello", "friend"] } },
+        { "drag": { "list": "basic", "path": ["friend", "darkness"] } },
+        { "expectOrder": { "list": "basic", "run": ["friend", "darkness", "my", "old", "hello"] } }
+      ]
+    },
+    {
+      "name": "return-to-start",
+      "case": "Beginning to drag an item, but then placing it back where you started",
+      "platforms": ["android"],
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old", "hello"] } },
+        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "release-in-own-slot",
+      "case": "Beginning to drag an item, but then placing it back where you started",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["my", { "item": "my", "alongDp": 8 }] } },
+        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "long-press-no-drag",
+      "case": "Pressing without moving must not shift any row (#115)",
+      "steps": [
+        { "hold": { "list": "basic", "item": "my", "ms": 1500 } },
+        { "expectOrder": { "list": "basic", "run": ["hello", "darkness", "my", "old", "friend"] } }
+      ]
+    },
+    {
+      "name": "press-after-reorder",
+      "case": "A press right after a reorder must not inherit the last drag's offset (#115)",
+      "steps": [
+        { "drag": { "list": "basic", "path": ["hello", "old"] } },
+        { "hold": { "list": "basic", "item": "hello", "ms": 1500 } },
+        { "expectOrder": { "list": "basic", "run": ["darkness", "my", "old", "hello", "friend"] } }
+      ]
+    },
+    {
+      "name": "scroll-list-drag",
+      "case": "Dragging items in the long, scrolling list",
+      "steps": [
+        { "drag": { "list": "scroll", "path": ["darkness8", "friend8"] } },
+        { "expectOrder": { "list": "scroll", "run": ["hello8", "my8", "old8", "friend8", "darkness8", "hello6"] } }
+      ]
+    },
+    {
+      "name": "auto-scroll-down",
+      "case": "Dragging beyond the scrolling list's bottom extent",
+      "steps": [
+        { "drag": { "list": "scroll", "path": ["my8", { "list": "scroll", "edge": "end", "beyondDp": 24 }], "holdEndMs": 5000 } },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "friend9", "my8"] } }
+      ]
+    },
+    {
+      "name": "auto-scroll-up",
+      "case": "Dragging beyond the scrolling list's top extent",
+      "steps": [
+        { "tap": "Scroll to End" },
+        { "drag": { "list": "scroll", "path": ["old9", { "list": "scroll", "edge": "start", "beyondDp": 24 }], "holdEndMs": 5000 } },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "hello8", "darkness8"] } }
+      ]
+    },
+    {
+      "name": "flick-on-rows",
+      "case": "Swiping the scrolling list with the finger on a row, as when scrolling, must leave every row in its slot",
+      "steps": [
+        { "swipe": { "list": "scroll", "path": ["old6", "darkness8"], "ms": 250 } }
+      ]
+    },
+    {
+      "name": "scroll-to-top",
+      "case": "Tapping \"Scroll to End\" and \"Scroll to Top\" (forwardRef)",
+      "steps": [
+        { "tap": "Scroll to End" },
+        { "expectOrder": { "list": "scroll", "run": ["old9", "friend9"] } },
+        { "tap": "Scroll to Top" },
+        { "expectOrder": { "list": "scroll", "run": ["hello8", "darkness8", "my8"] } }
+      ]
+    },
+    {
+      "name": "horizontal-drag",
+      "case": "Dragging in the horizontal list",
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h0", "h3"] } },
+        { "expectText": "h1 h2 h3 h0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19" }
+      ]
+    },
+    {
+      "name": "horizontal-auto-scroll",
+      "case": "Dragging beyond the horizontal list's end",
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h1", { "list": "horizontal", "edge": "end", "beyondDp": 8 }], "holdEndMs": 5000 } },
+        { "expectText": "h0 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h1" }
+      ]
+    },
+    {
+      "name": "rtl-horizontal-drag",
+      "case": "Dragging in the horizontal list under RTL",
+      "rtl": true,
+      "steps": [
+        { "drag": { "list": "horizontal", "path": ["h0", "h3"] } },
+        { "expectText": "h1 h2 h3 h0 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19" }
+      ]
+    }
+  ]
+}

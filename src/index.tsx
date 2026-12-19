@@ -1074,6 +1074,7 @@ const AUTO_SCROLL_MAX_FRAME_MILLIS = 50;
 // (the atomic teardown path) before force-resetting the drag. Long enough for
 // async/debounced stores to round-trip; short enough that a parent that never
 // echoes data doesn't leave the list stuck with scrolling disabled.
+// e2e/scenarios.json's timing.settleMinMs must stay longer than this.
 const REORDER_RESET_GRACE_MILLIS = 1500;
 const ANIM_VALUE_ZERO = new Animated.Value(0);
 const ANIM_VALUE_ONE = new Animated.Value(1);

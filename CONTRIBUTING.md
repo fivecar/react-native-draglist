@@ -37,8 +37,32 @@ When testing in the example app, please consider at least the following:
 - Beginning to drag an item, but then placing it back where you started.
 - Dragging items in the long, scrolling list.
 - Dragging items in the scrolling list beyond its bottom or top extent to test auto-scrolling.
-- Tapping "Scroll to Top" to make sure forwardRefs aren't broken.
+- Swiping the scrolling list with your finger on a row, as when scrolling, and checking that every
+  row is left in its slot.
+- Tapping "Scroll to End" and "Scroll to Top" to make sure forwardRefs aren't broken.
 - Dragging in the horizontal list.
+
+### Automated device tests
+
+The cases above also run as device tests, from `e2e/scenarios.json`, on every PR that touches
+`src/`, `example/` or `e2e/`: the E2E workflow builds the example app in release mode and drives it
+on an Android emulator and an iOS simulator, each on React Native's new and old architectures.
+Each scenario's screen recording, final screenshot and logs are uploaded as the run's artifacts
+(`e2e-android-new`, `e2e-ios-old`, etc.), so you can watch what happened. Watch them for a change
+that moves things around: the tests check where rows end up, not how smoothly they got there.
+
+To run them locally against a release build of the example app:
+
+- Android: with one emulator or device on `adb` and the app installed,
+  `node e2e/android/run.mjs`.
+- iOS: with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`),
+  `node e2e/ios/run.mjs --app PATH/TO/example.app`.
+
+Both take `--only NAME[,NAME...]` to run some scenarios, `--arch new|old` to check which
+architecture the app was built for, and `--out DIR` (default `e2e/artifacts/<platform>`).
+
+They don't replace trying a change on real hardware: how a drag feels, jank, and conflicts with
+native gestures still need a person and a phone.
 
 ## Releases
 Merging to `main` releases automatically, with notes built from the squashed commit message. So PR titles

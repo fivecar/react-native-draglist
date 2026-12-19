@@ -15,6 +15,7 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {
+  ARCHITECTURE_CHECK,
   exitOf,
   parseCommandLine,
   runAll,
@@ -173,7 +174,10 @@ async function runTest(udid, test, env, logFile) {
       testEnv,
     );
     const log = `${result.stdout}\n${result.stderr}`;
-    writeFileSync(logFile, log);
+    // Every attempt's log is kept, so a retry leaves a trace.
+    writeFileSync(logFile, `=== attempt ${attempt}\n${log}`, {
+      flag: attempt === 1 ? 'w' : 'a',
+    });
     if (result.status === 0) {
       return;
     }
@@ -209,7 +213,7 @@ await runAll({
         udid,
         ARCHITECTURE_TEST,
         {E2E_ARCH: arch},
-        join(args.out, 'architecture.log'),
+        join(args.out, `${ARCHITECTURE_CHECK}.log`),
       ),
     // Each scenario starts from a fresh launch, and the test relaunches the
     // app itself; terminating first just keeps the video's start clean.

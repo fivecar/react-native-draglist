@@ -23,6 +23,8 @@ import {
 
 const {app, timing} = spec;
 const ACTIVITY = `${app.androidPackage}/.MainActivity`;
+// What am start prints, while still exiting 0, when it can't start an activity.
+const AM_START_ERROR = /^Error.*$/m;
 const PLATFORM = 'android';
 const POLL_MS = 500;
 // uiautomator refuses to dump while the screen animates; retry that long.
@@ -457,13 +459,20 @@ const STEPS = {
 // Scenario lifecycle
 
 async function launch() {
-  // No -W: waiting for readyText covers the launch, and am start -W can
-  // hang on a busy emulator past the adb timeout.
-  shell(`am start -n ${ACTIVITY}`);
+  // No -W: it only waits for the activity to be displayed, which
+  // waitForText(readyText) checks too, with a screenshot when it times out.
+  const output = shell(`am start -n ${ACTIVITY}`);
+  // am start exits 0 even when it can't start the activity.
+  const error = AM_START_ERROR.exec(output);
+  if (error) {
+    throw new Error(`am start -n ${ACTIVITY}: ${error[0]}`);
+  }
   await waitForText(app.readyText);
 }
 
 async function freshLaunch({rtl}) {
+  // Each check's saved device log starts here.
+  adb('logcat', '-c');
   shell(`pm clear ${app.androidPackage}`);
   await launch();
   if (rtl) {
@@ -535,7 +544,8 @@ async function recordingStarted(remote, exited) {
   }
 }
 
-// A screenshot and the view hierarchy, for reading a failure afterwards.
+// A screenshot, the view hierarchy and the device log since the check's
+// launch, for reading a failure afterwards.
 async function saveFinalScreen(name) {
   const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], {
     maxBuffer: 64 * 1024 * 1024,
@@ -543,6 +553,7 @@ async function saveFinalScreen(name) {
   });
   writeFileSync(join(args.out, `${name}.png`), png);
   writeFileSync(join(args.out, `${name}.xml`), await dumpHierarchy());
+  writeFileSync(join(args.out, `${name}.logcat.txt`), adb('logcat', '-d'));
 }
 
 async function run(scenario) {

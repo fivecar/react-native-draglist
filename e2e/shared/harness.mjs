@@ -28,8 +28,9 @@ const STEP_KINDS = [
 // them after spec.app.architectureTextPrefix.
 const ARCHITECTURES = ['new', 'old'];
 
-// The report's row (and final screenshot's name) for the architecture check.
-const ARCHITECTURE_CHECK = 'architecture';
+// The architecture check's name in the report and in its saved files, which no
+// scenario may take.
+export const ARCHITECTURE_CHECK = 'architecture';
 
 // A screen recorder that hasn't started writing frames by then has hung.
 const RECORDING_START_TIMEOUT_MS = 30_000;
@@ -78,6 +79,9 @@ export function scenariosFor(platform, only) {
   );
   if (unknown?.length) {
     throw new Error(`Unknown scenario(s): ${unknown.join(', ')}`);
+  }
+  if (spec.scenarios.some(s => s.name === ARCHITECTURE_CHECK)) {
+    throw new Error(`No scenario may be named ${ARCHITECTURE_CHECK}`);
   }
   for (const {name, steps} of spec.scenarios) {
     for (const step of steps) {

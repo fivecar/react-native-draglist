@@ -107,9 +107,7 @@ jobs:
           disable-animations: true
           script: |
             adb install -r ${{ env.ANDROID_APK }}
-            # On failure, keep the device log too, for crashes and ANRs that the
-            # final screenshot can't explain.
-            node e2e/android/run.mjs --arch ${{ matrix.arch }} --out e2e/artifacts/android || { adb logcat -d > e2e/artifacts/android/logcat.txt; exit 1; }
+            node e2e/android/run.mjs --arch ${{ matrix.arch }} --out e2e/artifacts/android
 
       - name: Upload recordings
         if: always()

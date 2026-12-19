@@ -136,7 +136,7 @@ function* walk(node) {
 
 // uiautomator couldn't read the window within DUMP_ATTEMPTS: the screen kept
 // animating, or the window had no view hierarchy yet ("null root node"), as a
-// cold-starting app's blank first frame can on a slow emulator.
+// starting app's blank first frame doesn't.
 class DumpFailedError extends Error {
   name = 'DumpFailedError';
 }
@@ -258,8 +258,8 @@ async function waitForText(text) {
       }
       dumpFailure = undefined;
     } catch (error) {
-      // A slow emulator can show a starting app's blank window for longer
-      // than dumpHierarchy retries; that's still "not there yet".
+      // A starting app's window can't be read until its first frame; until
+      // the launch timeout, that's "not there yet".
       if (!(error instanceof DumpFailedError)) {
         throw error;
       }

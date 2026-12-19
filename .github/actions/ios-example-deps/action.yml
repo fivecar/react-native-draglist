@@ -1,0 +1,38 @@
+name: Install the iOS example's dependencies
+description: >
+  Installs the library's and the example app's npm packages (the library's
+  `prepare` script builds the dist/ that the example imports), then the
+  example's CocoaPods for one React Native architecture. Expects Node to be
+  set up already.
+
+inputs:
+  arch:
+    description: React Native architecture to install pods for, new or old
+    required: true
+  ruby-version:
+    description: Ruby that runs the example's Gemfile (CocoaPods)
+    required: false
+    default: '3.3'
+
+runs:
+  using: composite
+  steps:
+    - name: Install npm packages
+      shell: bash
+      run: |
+        npm ci
+        npm ci --prefix example
+
+    - name: Setup Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: ${{ inputs.ruby-version }}
+        bundler-cache: true
+        working-directory: example
+
+    - name: Install pods
+      shell: bash
+      working-directory: example/ios
+      env:
+        RCT_NEW_ARCH_ENABLED: ${{ inputs.arch == 'new' && '1' || '0' }}
+      run: bundle exec pod install

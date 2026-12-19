@@ -26,6 +26,10 @@ const DUMP_ATTEMPTS = 5;
 const DEFAULT_HOLD_START_MS = 400;
 // After the last move, before lifting.
 const DEFAULT_HOLD_END_MS = 300;
+// PanResponder only grants on the first MOVE and measures the drag from
+// there, so whatever that move covers is lost. A one-pixel first move grabs
+// the item where the finger is, as a real touch's first few pixels do.
+const GRAB_NUDGE_PX = 1;
 // One `input motionevent` per this many dp, between bounds below. Each one
 // costs an app_process launch (~100-300 ms), so this also sets drag speed.
 const DP_PER_MOVE = 24;
@@ -109,23 +113,28 @@ function* walk(node) {
   }
 }
 
+// The window's view hierarchy as uiautomator XML.
+async function dumpHierarchy() {
+  for (let attempt = 1; ; attempt++) {
+    const out = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
+    const end = out.lastIndexOf('</hierarchy>');
+    if (end >= 0) {
+      return out.slice(0, end + '</hierarchy>'.length);
+    }
+    if (attempt === DUMP_ATTEMPTS) {
+      throw new Error(`uiautomator dump failed: ${out.trim()}`);
+    }
+    await sleep(POLL_MS);
+  }
+}
+
 class Screen {
   constructor(root) {
     this.root = root;
   }
 
   static async read() {
-    for (let attempt = 1; ; attempt++) {
-      const out = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
-      const end = out.lastIndexOf('</hierarchy>');
-      if (end >= 0) {
-        return new Screen(parseHierarchy(out.slice(0, end)));
-      }
-      if (attempt === DUMP_ATTEMPTS) {
-        throw new Error(`uiautomator dump failed: ${out.trim()}`);
-      }
-      await sleep(POLL_MS);
-    }
+    return new Screen(parseHierarchy(await dumpHierarchy()));
   }
 
   find(predicate, within = this.root) {
@@ -150,20 +159,16 @@ class Screen {
     return node;
   }
 
-  // An item is the pressable row holding a Text with its name.
+  // An item is the row holding a Text with its name: the outermost view
+  // inside the list that holds no other text. (Rows that only handle
+  // onPressIn aren't marked clickable, so that can't identify them.)
   item(listName, name) {
-    const label = this.find(
-      node => node.attrs.text === name,
-      this.list(listName),
-    );
+    const list = this.list(listName);
+    const label = this.find(node => node.attrs.text === name, list);
     if (!label) {
       throw new Error(`Item ${name} is not on screen in list ${listName}`);
     }
-    let node = label;
-    while (node.parent && node.attrs.clickable !== 'true') {
-      node = node.parent;
-    }
-    return node.attrs.clickable === 'true' ? node : label;
+    return rowOf(list, label);
   }
 
   // Names of the rows whose centers lie inside the list's frame, in screen
@@ -174,14 +179,12 @@ class Screen {
     const frame = list.bounds;
     const rows = [];
 
-    for (const node of walk(list)) {
-      if (node === list || node.attrs.clickable !== 'true') {
+    for (const label of walk(list)) {
+      if (label === list || !label.attrs.text) {
         continue;
       }
-      const label = this.find(n => !!n.attrs.text, node);
-      const c = center(node.bounds);
+      const c = center(rowOf(list, label).bounds);
       if (
-        label &&
         c.x >= frame.x1 &&
         c.x <= frame.x2 &&
         c.y >= frame.y1 &&
@@ -192,6 +195,24 @@ class Screen {
     }
     return rows.sort((a, b) => a.pos - b.pos).map(row => row.name);
   }
+}
+
+function textsIn(node) {
+  let count = 0;
+  for (const n of walk(node)) {
+    if (n.attrs.text) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function rowOf(list, label) {
+  let row = label;
+  while (row.parent && row.parent !== list && textsIn(row.parent) === 1) {
+    row = row.parent;
+  }
+  return row;
 }
 
 function center({x1, y1, x2, y2}) {
@@ -269,9 +290,13 @@ async function drag({list, path, holdStartMs, holdEndMs}) {
   const points = path.map(waypoint =>
     resolvePoint(screen, list, waypoint, origin),
   );
+  const axis = axisOf(list);
+  const grab = {...points[0]};
+  grab[axis] += Math.sign(points[1][axis] - points[0][axis]) * GRAB_NUDGE_PX;
   const commands = [
     motion('DOWN', points[0]),
     pause(holdStartMs ?? DEFAULT_HOLD_START_MS),
+    motion('MOVE', grab),
   ];
   for (let i = 1; i < points.length; i++) {
     commands.push(...movesBetween(points[i - 1], points[i]));
@@ -422,12 +447,14 @@ function startRecording(name) {
   };
 }
 
-function screenshot(name) {
+// A screenshot and the view hierarchy, for reading a failure afterwards.
+async function saveFinalScreen(name) {
   const png = execFileSync('adb', ['exec-out', 'screencap', '-p'], {
     maxBuffer: 64 * 1024 * 1024,
     timeout: ADB_TIMEOUT_MS,
   });
   writeFileSync(join(args.out, `${name}.png`), png);
+  writeFileSync(join(args.out, `${name}.xml`), await dumpHierarchy());
 }
 
 async function runScenario(scenario) {
@@ -440,7 +467,10 @@ async function runScenario(scenario) {
       await STEPS[kind](params);
     }
   } finally {
-    screenshot(scenario.name);
+    // Best effort: a failure here mustn't hide the scenario's own error.
+    await saveFinalScreen(scenario.name).catch(e =>
+      console.log(`      couldn't save the final screen: ${e.message}`),
+    );
     await stopRecording();
   }
 }

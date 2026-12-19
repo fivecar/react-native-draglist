@@ -51,6 +51,13 @@ const RECORD_TIME_LIMIT_S = 180;
 // No adb call should take this long; one that does has hung (e.g. uiautomator
 // waiting forever for the app to go idle), so fail the scenario instead.
 const ADB_TIMEOUT_MS = 60_000;
+// How long a force-stopped app's activity may take to leave the system's
+// records (its process death is handled asynchronously).
+const STOP_TIMEOUT_MS = 10_000;
+// How `dumpsys activity activities` lists each activity in a task, as
+// "    Hist  #0: ActivityRecord{... com.example/.MainActivity t15}" (with a
+// leading "* " under -a). See ActivityRecord.dumpActivity in AOSP.
+const HISTORY_ENTRY = /^\s*(?:\* )?Hist +#\d+: /;
 
 const args = parseCommandLine(PLATFORM);
 
@@ -489,16 +496,47 @@ async function launch() {
   await waitForText(app.readyText);
 }
 
+// Whether a task still holds the app's activity, finishing or not. Only
+// history entries count; other lines (e.g. mLastPausedActivity) may still name
+// a removed activity.
+function hasActivityRecord() {
+  return shell('dumpsys activity activities')
+    .split('\n')
+    .some(
+      line =>
+        HISTORY_ENTRY.test(line) &&
+        line.includes(` ${ACTIVITY} `),
+    );
+}
+
+// Force-stops the app and waits until the system has dropped its activity.
+// Removing a task whose activity is still finishing (as `pm clear` does to a
+// running app) defers killing the package's processes by a second
+// (ActivityTaskSupervisor's KILL_TASK_PROCESSES_TIMEOUT_MS), and that kill
+// takes whichever process the package has by then: the next launch's, which
+// leaves a blank window forever. With the activity gone, it kills at once.
+async function stopApp() {
+  shell(`am force-stop ${app.androidPackage}`);
+  const deadline = Date.now() + STOP_TIMEOUT_MS;
+  while (hasActivityRecord()) {
+    if (Date.now() >= deadline) {
+      throw new Error(`${ACTIVITY} still exists after am force-stop`);
+    }
+    await sleep(POLL_MS);
+  }
+}
+
 async function freshLaunch({rtl}) {
   // Each check's saved device log starts here.
   adb('logcat', '-c');
+  await stopApp();
   shell(`pm clear ${app.androidPackage}`);
   await launch();
   if (rtl) {
     // forceRTL persists, but only takes effect on a new process.
     await tap('Switch to RTL');
     await tap('OK');
-    shell(`am force-stop ${app.androidPackage}`);
+    await stopApp();
     await launch();
     await waitForText(app.rtlText);
   }

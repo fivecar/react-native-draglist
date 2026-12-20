@@ -42,8 +42,10 @@ concurrency:
 
 env:
   NODE_VERSION: 22
-  # App Store Connect only accepts builds made with the iOS 26 SDK or newer.
-  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+  # App Store Connect requires the iOS 27 SDK from April 2027 (ITMS-90725), and
+  # the archive's SDK is the one TestFlight checks. Xcode 27 is only on the
+  # xcode-27 runner image, which the archive job below uses.
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   ARCHIVE_DIR: example/ios/build
   # Long enough to ship a pull request's build days after its last push.
   ARTIFACT_RETENTION_DAYS: 30
@@ -55,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [new, old]
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: Checkout

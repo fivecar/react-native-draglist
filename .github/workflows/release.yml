@@ -1,12 +1,15 @@
 # Publishes to npm with Trusted Publishing (OIDC): no NPM_TOKEN. npm's trusted
 # publisher for this package must name this repo and this file, release.yml.
+#
+# Releases are started by hand (Actions > Release > Run workflow, on main), not
+# on every merge. Merged changes collect on main until a maintainer has tried
+# them together on real hardware (the example app on TestFlight); then one run
+# releases everything since the last tag as a single version.
 name: Release
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
-# One release at a time, in push order.
+# One release at a time.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -14,6 +17,9 @@ concurrency:
 jobs:
   release:
     name: Release
+    # semantic-release only releases from main; say so here too, so a run
+    # started on another branch stops before it builds anything.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write # tags and GitHub releases

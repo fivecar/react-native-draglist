@@ -65,9 +65,11 @@ They don't replace trying a change on real hardware: how a drag feels, jank, and
 native gestures still need a person and a phone.
 
 ## Releases
-Merging to `main` releases automatically, with notes built from the squashed commit message. So PR titles
-follow [Conventional Commits](https://www.conventionalcommits.org/): `fix: ...` ships a patch and
-`feat: ...` a minor version.
+Merged changes collect on `main` until a maintainer has tried them on real hardware. Then a maintainer
+runs the Release workflow by hand, which publishes everything since the last release as one version,
+with notes built from the squashed commit messages. So PR titles follow
+[Conventional Commits](https://www.conventionalcommits.org/): `fix: ...` makes the next release at least
+a patch and `feat: ...` at least a minor version.
 
 ## Thank You!
 I will try to be active on PRs and issues to help contributors as much as possible. Thanks!
